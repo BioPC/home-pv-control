@@ -1,31 +1,34 @@
 [← Main README](../README.md)
 
-## HPVC documentation
+# HPVC documentation
 
-These guides document **Home PV Control v1.6.2**.
+These guides document **Home PV Control v2.0.0**. Start with the installation guide, then configure the required sensors and inverter controllers before enabling optional battery or EV coordination.
 
-### What do you want to do?
+> **Upgrading?** You can upgrade directly from v1.6.2 to v2.0.0 using the [manual upgrade guide](01-installation.md#manual-upgrade).
 
-- **Install HPVC or use Smart Update** → [Installation and upgrade](01-installation.md)
-- **Configure sensors, thresholds or PV control** → [Configuration](02-configuration.md) and [Inverter compatibility](05-inverter-compatibility.md)
-- **Understand why HPVC acted** → [How HPVC works](03-how-it-works.md)
-- **Fix a problem** → [Troubleshooting](04-troubleshooting.md)
-- **Perform a manual HPVC upgrade** → [Manual upgrade](01-installation.md#manual-upgrade)
-- **Remove HPVC completely** → [Full uninstall](01-installation.md#full-uninstall) (automatic HPVC cleanup, with manual fallback only when required)
+<a name="guide-map"></a>
+## Guides
 
-### Guide map
-
-| Guide | Use it for |
+| Guide | What it covers |
 |---|---|
-| [Installation](01-installation.md) | Requirements, fresh install, Smart Update/manual upgrade, dashboard setup, verification, the Manual upgrade flow-removal procedure and the authoritative full-uninstall procedure |
-| [Configuration](02-configuration.md) | Entity IDs, thresholds, manual inverter adapters, OpenDTU/Hoymiles and Enphase auto-detection, HBC options and shipped defaults |
-| [How it works](03-how-it-works.md) | Control sequence, safety gates, Night Restore, Charge Priority, safe shutdown, diagnostics and reporting |
-| [Troubleshooting](04-troubleshooting.md) | Sensor failures, PV/OpenDTU/Enphase control issues, Node-RED problems, reports and uninstall recovery |
-| [Inverter compatibility](05-inverter-compatibility.md) | Number entity, Action/service, OpenDTU/Hoymiles and Enphase auto-detection and integration compatibility guidance |
+| [Installation](01-installation.md) | Requirements, fresh installation, verification, upgrades, maintenance and full uninstall |
+| [Configuration](02-configuration.md) | Sensors, inverter setup, battery and EV sources, solar priority, thresholds and shipped defaults |
+| [How it works](03-how-it-works.md) | PV control, release coordination, safety, runtime architecture, Insights and reports |
+| [Troubleshooting](04-troubleshooting.md) | Configuration, inverter, battery, EV, dashboard, report and maintenance problems |
+| [Inverter compatibility](05-inverter-compatibility.md) | Supported controller methods, discovery, compatibility matrix and readback requirements |
 
-### Release information
+<a name="what-do-you-want-to-do"></a>
+## Common tasks
 
-- [v1.6.2 release notes](../RELEASE_NOTES.md)
+- [Configure batteries](02-configuration.md#battery-configuration)
+- [Configure EV ECO](02-configuration.md#ev-eco-setup-and-solar-priority)
+- [Switch integration safely](02-configuration.md#automatic-integration-handover)
+- [Manual upgrade from v1.6.2](01-installation.md#manual-upgrade)
+- [Full uninstall](01-installation.md#full-uninstall)
+
+<a name="release-information"></a>
+## Releases
+
+- [v2.0.0 release notes](../RELEASE_NOTES.md)
 - [Full changelog](../CHANGELOG.md)
-- [v1.6.2 release document](../releases/v1.6.2/release.md)
-
+- [v2.0.0 release document](../releases/v2.0.0/release.md)

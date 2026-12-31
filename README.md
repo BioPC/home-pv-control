@@ -218,7 +218,7 @@ HPVC releases additional PV output for solar charging while the selected chargin
 
 Choose **EV First** or **Battery First** as the solar priority. Configure the desired source in **Settings → Optional EV ECO Setup** before enabling EV ECO.
 
-See [EV ECO configuration](docs/02-configuration.md#ev-eco-setup-and-solar-priority-v170).
+See [EV ECO configuration](docs/02-configuration.md#ev-eco-setup-and-solar-priority).
 
 ## Dashboard
 
@@ -371,7 +371,6 @@ releases/
 README.md
 CHANGELOG.md
 RELEASE_NOTES.md
-SECURITY.md
 LICENSE
 ```
 

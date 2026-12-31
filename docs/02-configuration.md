@@ -2,9 +2,7 @@
 
 ## Configuration
 
-The Settings tab is always available and contains entity selection, inverter setup, control thresholds, optional HBC controls, and tuning options. Operational status, graphs, accuracy, and Insights remain on the Main tab.
-
-The Main-tab **Daily Control Accuracy** score grades excursions outside **Export Start…Import Restore**. Its four loss factors—**Control response**, **House load changes**, **PV availability**, and **Other**—split the displayed headline loss (`100 − accuracy`). Use the support report for detailed RMS/MAE, raw attribution, coverage, and exclusion diagnostics. Legacy accuracy entity IDs are retained for compatibility.
+Use **Settings** to configure required sensors, inverter controllers, thresholds and optional battery/EV sources. The Main tab shows operational status, graphs, Daily Control Accuracy and Insights. See [How HPVC works](03-how-it-works.md) for calculation and report semantics.
 
 ### Entity configuration
 
@@ -29,15 +27,11 @@ This sensor is used for PV limiting decisions. It may contain either a raw marke
 
 #### All-in import price sensor
 
-Used for negative-price protection. At a valid all-in price `<= 0`, HPVC holds every configured inverter at its own minimum. If **Enable HBC** and **Force charge at negative price** are both on, HPVC may also force HBC to `Charge` with charge goal `batteries are full`. When the price becomes `> 0`, or either HBC permission is turned off, HPVC restores the saved charge goal and then the saved strategy. Without HBC permission, negative-price protection remains PV-only. No all-in-price hysteresis is used.
+Used for negative-price protection. At a valid all-in price `<= 0`, HPVC holds every configured inverter at its own minimum. If HBC is selected and **Enable Batteries** and **Force charge at negative price** are both on, HPVC may also force HBC to `Charge` with charge goal `batteries are full`. When the price becomes `> 0`, or either HBC permission is turned off, HPVC restores the original HBC goal and strategy or, for HBC+, verifies the release of its hold and settles any owned goal change. Without HBC permission, negative-price protection remains PV-only. No all-in-price hysteresis is used.
 
 #### Total PV power sensor
 
 Current total PV production in watts.
-
-#### HBC integration
-
-The dashboard exposes HBC's native strategy selector and reads `input_text.house_battery_strategy_active_sub_strategy` as the executing sub-strategy. **Enable HBC** is the master permission for HBC execution tracking, Charge Priority, and any HPVC HBC write. During normal operation HPVC does not select or force HBC's main strategy (including `Dynamic`); the only automatic strategy write is the optional negative-price charging override, which preserves and restores the previous HBC strategy. `Charge` and `Charge PV` are the only executing sub-strategies that activate HPVC Charge Priority. Other valid HBC execution states such as `Self-consumption` remain valid status values and do not activate Charge Priority.
 
 ### PV inverter setup
 
@@ -77,7 +71,7 @@ HPVC always calculates plant and inverter targets internally in watts. With **Li
 
 The writable number entity is also used as the command-state readback for write verification. In **Number entity** mode, HPVC does not require a separate physical inverter-feedback sensor. If **Limit unit** is missing, unavailable, or not exactly `Watts` or `Percent`, configuration is treated as invalid and inverter writes are blocked rather than silently assuming Watts. For percentage entities, HPVC uses the Home Assistant `number` entity's `step` attribute when available, rounds commands to that supported percentage resolution, and verifies the effective Watt equivalent. 
 
-If an integration does not expose a writable percentage `number` entity directly, use the v1.5.0 **Action/service** control method when the integration exposes a stable action/register-write path. A template/bridge number remains an alternative when preferred. A bridge that mirrors its requested value provides command-state confirmation only; it is not independent proof that the physical inverter accepted the underlying service/register write.
+If an integration does not expose a writable percentage `number` entity directly, use the **Action/service** control method when the integration exposes a stable action/register-write path. A template/bridge number remains an alternative when preferred. A bridge that mirrors its requested value provides command-state confirmation only; it is not independent proof that the physical inverter accepted the underlying service/register write.
 
 A slot-local invalid inverter configuration is excluded from allocation and reported while another valid inverter can continue degraded control. If every configured slot is invalid, control stops with a configuration error. Shared/ambiguous faults such as duplicate physical Number targets remain plant-wide blocking. A percentage entity reporting outside 0–100% is treated as a slot-local invalid configuration.
 
@@ -133,7 +127,10 @@ These values are safe starting points, not universal recommendations. Review the
 | Home PV Control Enabled | Off until setup is complete |
 | Notifications | On |
 | Enable Insights | Off |
-| HBC integration / Charge Priority | Off |
+| Enable Batteries / Battery PV Release | Off |
+| Battery integration | Disabled |
+| EV integration | Disabled |
+| Enable EV ECO | Off |
 | Force charge at negative price | On by default; effective only when HBC integration is enabled |
 | Number of PV Inverters | 0 |
 | PV limiting price | `0.00 €/kWh` (configurable `-1.00` to `+1.00 €/kWh`) |
@@ -153,7 +150,7 @@ When no manual inverter capacity is configured and no Enphase/OpenDTU controller
 
 Night Restore enters after 120 continuous seconds at or below the configured threshold. It exits only after valid PV remains above `max(25 W, threshold + 15 W)` for 30 seconds. See [How it works](03-how-it-works.md#restore-and-recovery) for restart and offline-telemetry behavior.
 
-HPVC uses HBC's own strategy selector rather than separate HPVC strategy helpers. **Enable HBC** is the master permission. If it is turned off during an active negative-price override, HPVC performs only the confirmed restore sequence and then stops HBC writes. PV-minimum protection at negative prices remains independent, so HBC-disabled operation stays safe and PV-only.
+HPVC uses HBC's own strategy selector rather than separate HPVC strategy helpers. **Enable Batteries** is the master permission. If it is turned off during an active negative-price override, HPVC performs only the confirmed restore sequence and then stops HBC writes. PV-minimum protection at negative prices remains independent, so HBC-disabled operation stays safe and PV-only.
 
 #### Enable Insights
 
@@ -168,52 +165,9 @@ The **Restore defaults** tile reapplies shipped configurable values after confir
 - all per-inverter control-path settings, including Control method, Limit entity, Limit unit, Maximum/Minimum power, Action/service, Value field, fixed/target JSON, Action Step, Refresh interval, pre/post actions, and readback entity;
 - the current HBC Strategy Control on/off state.
 
-It resets **Force charge at negative price** to its shipped default of **On**. The setting is also seeded **On** once on a fresh install or when first introduced by an upgrade. After that, a manual Off choice survives normal restarts and reloads. This does not grant HBC control by itself; **Enable HBC** remains the master permission and is preserved.
+It resets **Force charge at negative price** to its shipped default of **On**. The setting is also seeded **On** once on a fresh install or when first introduced by an upgrade. After that, a manual Off choice survives normal restarts and reloads. This does not grant HBC control by itself; **Enable Batteries** remains the master permission and is preserved.
 
 It does not populate installation-specific sensor or inverter entities. Verify all entities, maximum and minimum powers, inverter count, and optional HBC strategy entity afterward.
-
-### HBC battery charge priority
-
-When HBC is enabled and its active sub-strategy is `Charge` or `Charge PV`, that executing sub-strategy is the start signal for Charge Priority. If at least one usable battery has known useful headroom, HPVC suspends normal price-based PV limiting and releases PV in bounded steps; it does not wait for the battery-power sensor to show charging first. From 90% to 100%, HPVC uses controlled taper-aware increases and learns each battery's accepted power separately in five SOC bands (90–92, 92–94, 94–96, 96–98, and 98–100%).
-
-#### Exact battery entity names
-
-These battery entities and `input_number.house_battery_count` are **not created or owned by HPVC**. They must already be provided by HBC and the configured battery integration, and they are required only when HBC control / Charge Priority is used. Standalone HPVC operation does not require them.
-
-For each configured battery `N`, HPVC expects:
-
-- `sensor.marstek_mN_ac_power`
-- `sensor.marstek_mN_battery_state_of_charge`
-- `number.marstek_mN_max_charge_power`
-- `select.marstek_mN_rs485_control_mode`
-
-Set the battery count with `input_number.house_battery_count` (0–6, whole numbers only). Each battery is evaluated independently; invalid, full, maximum-power, or RS485-disabled batteries are excluded without blocking healthy batteries. When available, HPVC also validates HBC's prioritized-battery setting and follows that priority order. A last known positive maximum charge power may bridge a genuinely unavailable helper for up to 30 minutes, but malformed, zero, or negative live values are never replaced by memory.
-
-#### Charge Priority states and state entity
-
-The report and Insights use these presentation states:
-
-- **Off** — Charge Priority is not applicable, disabled, outside the normal PV-limiting price zone, or no eligible charging request is active. A battery can be excluded for being full, unavailable, RS485-disabled, or otherwise ineligible.
-- **Requested** — HBC requests Charge/Charge PV, but usable-battery eligibility is unresolved because required battery telemetry is unavailable or uncertain.
-- **Waiting** — HBC requests `Charge` or `Charge PV` and usable headroom exists, but measured charging is not yet confirmed or no usable PV increase can currently be applied.
-- **Active** — HPVC is preserving or releasing PV for confirmed battery charging headroom.
-
-Charge Priority can remain **Active** while charging is still confirmed even after usable battery headroom reaches zero. In that condition HPVC no longer suppresses normal export limiting, so ordinary PV control resumes while the batteries continue charging at their current ceiling.
-
-`binary_sensor.hpvc_charge_priority_active` is on only while HPVC has confirmed the **Active** state. It can be used in dashboards and history graphs. While Charge Priority has usable charging headroom and persistent-export fallback is inactive, new export-based PV reductions are blocked; persistent-export fallback can lift this suppression even while the state remains Active, although `binary_sensor.hpvc_pv_limited` may remain on temporarily while previously reduced limits are being raised.
-
-#### Negative all-in-price override
-
-PV-minimum protection does **not** require HBC. At a valid all-in price `<= 0`, HPVC holds each inverter at its configured minimum and releases the PV-only lock when the price becomes valid and `> 0`.
-
-When **Enable HBC** and **Force charge at negative price** are both on, and the native HBC strategy and charge-goal entities exist, HPVC additionally:
-
-1. saves the current HBC strategy and charge goal;
-2. confirms strategy `Charge`;
-3. confirms charge goal `batteries are full`;
-4. restores the saved charge goal and then the saved strategy on exit.
-
-The restore sequence also starts if either HBC permission is turned off. The override is persisted in `/config/hpvc-data/runtime-history.json` so a restart cannot lose the original values. If an entry or restore phase remains unconfirmed for five minutes, `input_boolean.hpvc_negative_override_fault` and a persistent notification identify the stuck phase.
 
 ### Inverter control method
 
@@ -221,41 +175,29 @@ Each inverter has its own **Control method**.
 
 #### OpenDTU / Hoymiles auto-detection
 
-When OpenDTU is connected to Home Assistant through MQTT with **Home Assistant MQTT Auto Discovery** enabled, HPVC can discover Hoymiles inverter devices automatically. The preferred control entity is the inverter's writable **non-persistent absolute limit** in watts. HPVC reads the Home Assistant entity registry and device registry on the independent 60-second discovery path, identifies the original `limit_nonpersistent_absolute` role on an MQTT/OpenDTU/Hoymiles device, and registers that inverter as one normal Number-entity controller.
+Enable **Home Assistant MQTT Auto Discovery** in OpenDTU. HPVC selects the writable non-persistent absolute Watt limit, associates it with the correct MQTT/OpenDTU device and counts each inverter as one controller. A manual slot is reused if it refers to the same controller.
 
-Renaming the entity in Home Assistant does not break registry-based discovery because pairing uses the HA `device_id` plus original/immutable entity metadata. If registry metadata is unavailable, HPVC retains a conservative fallback for an entity whose ID ends in `_limit_nonpersistent_absolute`, whose native unit is watts, and whose native maximum is positive. Relative and persistent limit controls are not auto-selected.
+- HPVC refreshes registry discovery every 60 seconds; renamed entities remain supported when original registry metadata is available.
+- **Full Limit:** OpenDTU `/api/limit/status` `max_power` → confirmed cached API value → manually configured Full Limit. The Home Assistant Number `max` is never treated as rated power. Read-only API access uses the device configuration URL; authentication or API failure falls back to cache/manual settings.
+- If no trusted rating is available, the controller shows **Detected — Full Limit required**. Enter the actual rated power. Min power remains editable.
+- Relative and persistent limits are not automatically selected. Maintenance uses the same rated-power precedence.
 
-Each detected OpenDTU inverter consumes one of the shared maximum ten effective controller slots. Empty Number slots are reused first; additional controllers are appended only while capacity remains. If the same limit number is already configured manually, HPVC deduplicates it and normalizes the runtime adapter to native Watt min/max/step semantics.
-
-For the effective **Full/Max power**, HPVC prefers OpenDTU's read-only `/api/limit/status` `max_power` value when the DTU web API is reachable. The detected device `configuration_url` is used automatically and no API call is placed in the normal scheduled control loop. If OpenDTU requires authentication and guest read-only access is disabled, HPVC falls back to the last cached confirmed OpenDTU `max_power`, then the effective slot's manual **Full Limit**. 
-
-The Home Assistant Number entity's native `max` is never treated as inverter rated power. If no trusted API/cache/manual value exists, the controller remains detected and visible as **Detected — Full Limit required** but is excluded from limiting until a valid Full Limit is entered. Smart Update, flow removal and full uninstall use this same rated-power precedence for their full-output verification; they do not substitute the HA Number `max`.
+See [OpenDTU compatibility](05-inverter-compatibility.md#opendtu--hoymiles-auto-detection) for fallback identity and deduplication rules.
 
 #### Enphase DPEL auto-detection
 
-When the **Enphase Envoy Installer** integration (recommended **0.10.2+**) exposes a complete DPEL set, HPVC detects it automatically. Do **not** create an `enphase` control method or type `enphase` into a slot. A valid set contains `number.envoy_*_dpel_limit`, `switch.envoy_*_dpel_enabled`, and `select.envoy_*_dpel_mode`, with both `Production` and `Export` present in the mode options.
+Enphase Envoy Installer **0.10.2+** exposes the required DPEL triplet: `number.envoy_*_dpel_limit`, `switch.envoy_*_dpel_enabled` and `select.envoy_*_dpel_mode`. HPVC detects it automatically; no placeholder or special control method is required.
 
-The controller is represented internally as a Number-entity adapter in native Watts. Empty configured Number slots are reused before an Enphase controller is appended to the effective runtime list. If the same DPEL number is already configured manually, HPVC deduplicates it and normalizes control to native Watts/step/readback while preserving the slot's manually configured Max power and Min power. Each Envoy consumes one effective controller slot regardless of the number of microinverters behind it; the total manual + auto-detected controller count cannot exceed ten.
+- Each Envoy counts as one controller, irrespective of how many microinverters it manages. Existing matching manual slots are reused and normalized to native Watts.
+- Enter actual **Max power** and **Min power** manually. The DPEL Number limits describe the command range, not rated power.
+- DPEL must already be enabled and in **Production** mode. HPVC never enables DPEL or switches modes, including when restoring output. An authorized operator must review any existing Export policy and stale production cap before changing modes.
+- Control method, Limit entity and Limit unit are read-only for auto-detected controllers. Allow up to 60 seconds after deploying/reloading for registry discovery. Review slot assignments and permission toggles after adding/removing devices.
 
-Before a DPEL limit write, HPVC requires the enable switch to report `on` and the mode to report `Production`. `unknown`/`unavailable` supporting states pause that controller without issuing corrective calls. `Export` mode is never used for HPVC's production-ceiling writes.
-
-Each Envoy DPEL controller consumes one controller slot inside HPVC's existing maximum of ten. Manually configured `number.*`/OpenDTU slots continue to work normally. HPVC auto-detects the DPEL control entities but takes the operating **Max power** and **Min power** from the HPVC slot settings. It requires DPEL to be enabled and mode `Production` before it will send a Watt limit.
-
-If `number.envoy_*_dpel_limit` was already entered manually in a slot, HPVC reuses that slot rather than creating a duplicate. Because the native DPEL Limit is always a Watt entity, HPVC normalizes that enriched slot to **Watts** at runtime and refreshes native step/readback capability metadata while preserving the manually configured HPVC Max/Min power. This also safely upgrades older/manual configurations that may still have `Percent` selected.
-
-HPVC refreshes Home Assistant's supported WebSocket entity registry on startup and every 60 seconds, independently of the normal scheduled control cadence. It pairs the DPEL Watt number, mode select and enable switch by their shared `device_id` (the HA device registry relationship), then uses integration `unique_id` role suffixes, `original_name`, `translation_key` or original entity role when available. 
-
-Editable entity IDs are the last source of role evidence. The mode must advertise both `Production` and `Export`. A device with duplicate role candidates, disabled members or conflicting integration/config-entry identities is rejected; `production`, `pv_limit`, `pv_limit_enabled` and `pvlimit_pct` siblings cannot substitute for DPEL.
-
-Renaming all three entity IDs is supported when original registry role metadata remains available. The official defaults `switch.envoy_*_dpel_enabled`, `number.envoy_*_dpel_limit` and `select.envoy_*_dpel_mode` remain supported. Legacy suffix pairing is used only when device registry information is unavailable for the triplet; it never overrides an authoritative registry rejection. Registry API failures retain the last successful mapping and retry on the next timer; a successful empty response clears removed controllers. Live state checks still gate every write.
-
-The cached mapping is shared with HA templates by the `hpvc_enphase_registry_refreshed` event and `sensor.hpvc_enphase_registry`. Dashboard runtime slots, configuration validity, readiness and all three maintenance watchers use those same pairs. After installing the modified package and flow, reload the HA templates and deploy the flow; allow up to 60 seconds for renamed controllers to appear. Device IDs determine registry controller order, so entity renames do not reorder those controllers. Adding/removing devices or manual slots can change slot allocation; review the assigned slots and their control toggles after such changes.
-
-Auto-detected controller values are mirrored into the existing PV slot fields while the runtime source remains auto-detected. Identity fields are read-only; Min power stays editable. Auto-detected OpenDTU Max is normally locked once a trusted rated value is known; Enphase Max remains user-editable because the configured installation rating, not DPEL metadata max, determines full power.
+The [Enphase adapter](03-how-it-works.md#enphase-dpel-controller-adapter) describes registry role matching, freshness and maintenance pairing. See [Enphase compatibility](05-inverter-compatibility.md#enphase-dpel-auto-detection) and [operator-mode safety](05-inverter-compatibility.md#enphase-dpel-stale-cap-and-operator-mode-safety).
 
 #### Per-controller HPVC Control
 
-Each slot has an **HPVC Control** switch (`switch.hpvc_pv1_control` through `switch.hpvc_pv10_control`) in its dashboard settings. It defaults to On and persists across restarts using an inverse disabled helper. Off excludes that slot from HPVC allocation and stops new limit, DPEL preflight and automatic restore commands. It does not turn off solar production or change the DPEL enable switch, and it leaves the last physical limit in place. A service call already sent must finish; remaining queued steps are cancelled. Re-enable the slot to resume control. If every slot is off, no inverter commands are sent.
+Each slot has an **HPVC Control** switch (`switch.hpvc_pv1_control` through `switch.hpvc_pv10_control`) in its dashboard settings. It defaults to On and persists across restarts using an inverse disabled helper. Off excludes that slot from HPVC allocation and stops new limit, DPEL readiness checks and automatic restore commands. It does not turn off solar production or change the DPEL enable switch, and it leaves the last physical limit in place. A service call already sent must finish; remaining queued steps are cancelled. Re-enable the slot to resume control. If every slot is off, no inverter commands are sent.
 
 For restoration, leave HPVC Control on and disable the main HPVC switch first; wait for full-output confirmation before opting out. Maintenance still checks every configured/discovered controller, including opted-out slots, and blocks removal/update if full output cannot be verified. The ten-slot cap and manual/auto slot deduplication apply before opt-out, so switching off a slot does not move another controller into it.
 
@@ -290,7 +232,6 @@ Example shape:
 [{"action":"switch.turn_on","target":{"entity_id":"switch.example_power_control"}}]
 ```
 
-
 > **Maintenance safety:** Action/service adapters may run normal HPVC control without a readback, but automatic **Smart Update**, **Remove HPVC flows**, and **Full uninstall** require a valid numeric readback so HPVC can prove that the inverter has returned to its configured full limit before replacing or removing its configuration. The Maintenance dashboard now flags this before the action as **Maintenance verification unavailable**. If no usable readback is configured, those maintenance workflows stop safely and report the affected inverter instead of continuing destructively.
 
 The optional readback entity must report the applied limit in the **same unit selected by Limit unit**. If an integration reports command output in a different unit, normalize it with a template sensor or leave readback empty; otherwise HPVC verification would compare incompatible units. Pre-actions, the main action and post-actions are executed sequentially and stop on the first failed Home Assistant action. 
@@ -301,11 +242,200 @@ The adapter settings are normal Home Assistant helpers and persist across restar
 
 After a fresh Node-RED context start (or after changing a slot from Number entity to Action/service), HPVC performs one initial synchronization write with the currently calculated target before relying on that command-state cache. If there is no readback, that synchronization write may replace a limit that was applied externally while HPVC was offline; if the current HPVC target is full power, it may intentionally restore full power. Configure a real readback where available, or keep HPVC disabled until the desired startup target is known. This is **not physical inverter verification**. Use a real readback entity whenever the integration provides one.
 
-> **Upgrade note — sensor → binary_sensor migration:** v1.5.0 corrects several HPVC helper domains (`hpvc_show_inverter_slot_2`…`_10`, inverter limit-range warnings and the export-threshold warning) from `sensor.*` to `binary_sensor.*`. If an earlier installed package created the old `sensor.*` registry entries, Home Assistant may leave those old entities orphaned. They can be removed from the entity registry after confirming the new `binary_sensor.*` entities are present.
+> **Upgrade note — sensor → binary_sensor migration:** HPVC uses the corrected helper domains (`hpvc_show_inverter_slot_2`…`_10`, inverter limit-range warnings and the export-threshold warning) from `sensor.*` to `binary_sensor.*`. If an earlier installed package created the old `sensor.*` registry entries, Home Assistant may leave those old entities orphaned. They can be removed from the entity registry after confirming the new `binary_sensor.*` entities are present.
+
+### Battery configuration
+
+| Source | Coordination |
+|---|---|
+| Disabled | Standalone PV control |
+| HBC / HBC+ | Native Charge Priority and optional negative-price charging |
+| OmniBattery | Native battery demand and taper-aware PV release |
+| Universal / Manual | Up to six independently configured batteries |
+
+Battery coordination is optional. Select Disabled, HBC / HBC+, OmniBattery or Universal / Manual in **Optional Battery Setup**. **Enable Batteries** is permission for active PV-release coordination, not a switch for the external controller. Refer to [Automatic integration handover](#automatic-integration-handover) before switching sources.
+
+<a name="hbc-integration"></a>
+#### HBC / HBC+ integration
+
+HPVC checks HBC+ v1.4 or compatible 1.x package and flow versions, heartbeat, the health report (maximum age 150 seconds), duplicate tabs and maintenance state. Optional Battery Setup shows the reason for a failed check. A manual HBC+ strategy change overrides active holds. Dashboard and report Insights show hold changes in purple, faults in red and confirmed HBC+ recoveries in green.
+
+**HBC+ v1.4 compatibility:** Select the shared **HBC / HBC+** battery option for either original HBC or [HBC+ v1.4.0](https://github.com/CodeRubbere/HASS-HBC-Plus/releases/tag/v1.4.0). HPVC detects HBC+ automatically, shares the original HBC battery telemetry, graphs and Insights, and reports the detected controller and arbiter readiness. HBC+ requires verified health, matching supported version (v1.4.0 is the documented compatibility baseline; later compatible 1.x versions are not live-certified), no duplicate HBC+ tabs, no update/restore in progress and a live heartbeat. Only install one active HBC-family controller; do not run the old HBC and HBC+ flows together. No additional HBC+-specific HPVC entities are required. If the previous HBC selection is restored as Disabled after updating, explicitly select HBC / HBC+ and enable Batteries only after readiness is verified.
+
+For HBC+, negative-price charging uses the native strategy arbiter, not direct strategy writes. See [HBC+ native strategy arbitration](03-how-it-works.md#hbc-native-strategy-arbitration) for acknowledged holds and safe release.
+
+The dashboard exposes HBC's native strategy selector and reads `input_text.house_battery_strategy_active_sub_strategy` as the executing sub-strategy. **Enable Batteries** is the permission for active battery coordination with the selected provider. With HBC selected, it permits Charge Priority and the optional HPVC HBC strategy override; passive telemetry remains available. During normal operation HPVC does not select or force HBC's main strategy (including `Dynamic`); the only automatic strategy intervention is the optional negative-price charging override, which preserves and restores the previous strategy for original HBC, or requests and releases a native HBC+ hold. `Charge` and `Charge PV` are the only executing sub-strategies that activate HPVC Charge Priority. Other valid HBC execution states such as `Self-consumption` remain valid status values and do not activate Charge Priority.
+
+#### HBC battery charge priority
+
+When HBC is enabled and its active sub-strategy is `Charge` or `Charge PV`, that executing sub-strategy is the start signal for Charge Priority. If at least one usable battery has known useful headroom, HPVC suspends normal price-based PV limiting and releases PV in bounded steps; it does not wait for the battery-power sensor to show charging first. From 90% to 100%, HPVC uses controlled taper-aware increases and learns each battery's accepted power separately in five SOC bands (90–92, 92–94, 94–96, 96–98, and 98–100%).
+
+##### Exact battery entity names
+
+These battery entities and `input_number.house_battery_count` are **not created or owned by HPVC**. They must already be provided by HBC and the configured battery integration, and they are required only when HBC control / Charge Priority is used. Standalone HPVC operation does not require them.
+
+For each configured battery `N`, HPVC expects:
+
+- `sensor.marstek_mN_ac_power`
+- `sensor.marstek_mN_battery_state_of_charge`
+- `number.marstek_mN_max_charge_power`
+- `select.marstek_mN_rs485_control_mode`
+
+Set the battery count with `input_number.house_battery_count` (0–6, whole numbers only). Each battery is evaluated independently; invalid, full, maximum-power, or RS485-disabled batteries are excluded without blocking healthy batteries. When available, HPVC also validates HBC's prioritized-battery setting and follows that priority order. A last known positive maximum charge power may bridge a genuinely unavailable helper for up to 30 minutes, but malformed, zero, or negative live values are never replaced by memory.
+
+##### Charge Priority states and state entity
+
+The report and Insights use these presentation states:
+
+- **Off** — Charge Priority is not applicable, disabled, outside the normal PV-limiting price zone, or no eligible charging request is active. A battery can be excluded for being full, unavailable, RS485-disabled, or otherwise ineligible.
+- **Requested** — HBC requests Charge/Charge PV, but usable-battery eligibility is unresolved because required battery telemetry is unavailable or uncertain.
+- **Waiting** — HBC requests `Charge` or `Charge PV` and usable headroom exists, but measured charging is not yet confirmed or no usable PV increase can currently be applied.
+- **Active** — HPVC is preserving or releasing PV for confirmed battery charging headroom.
+
+Charge Priority can remain **Active** while charging is still confirmed even after usable battery headroom reaches zero. In that condition HPVC no longer suppresses normal export limiting, so ordinary PV control resumes while the batteries continue charging at their current ceiling.
+
+`binary_sensor.hpvc_charge_priority_active` is on only while HPVC has confirmed the **Active** state. It can be used in dashboards and history graphs. While Charge Priority has usable charging headroom and persistent-export fallback is inactive, new export-based PV reductions are blocked; persistent-export fallback can lift this suppression even while the state remains Active, although `binary_sensor.hpvc_pv_limited` may remain on temporarily while previously reduced limits are being raised.
+
+##### Negative all-in-price override
+
+PV-minimum protection does **not** require HBC. At a valid all-in price `<= 0`, HPVC holds each inverter at its configured minimum and releases the PV-only lock when the price becomes valid and `> 0`.
+
+HBC+ uses a renewable 30-minute strategy hold. HPVC restores a charge goal only after dispatch, successful service completion and readback establish ownership. If the goal is unavailable or the first restore fails, HPVC requests release of its hold separately. Pending recovery still blocks provider handover, update and uninstall. For an orphan hold, confirm the charge goal and check that the live strategy matches the arbiter’s winning hold or base before acknowledging the fault. A matching native Charge strategy is valid.
+
+With original HBC, when **Enable Batteries** and **Force charge at negative price** are both on and both native selectors exist, HPVC additionally:
+
+1. saves the current HBC strategy and charge goal;
+2. confirms strategy `Charge`;
+3. confirms charge goal `batteries are full`;
+4. restores the saved charge goal and then the saved strategy on exit.
+
+The restore sequence also starts if either HBC permission is turned off. The override is persisted in `/config/hpvc-data/runtime-history.json` so a restart cannot lose the original values. If an entry or restore phase remains unconfirmed for five minutes, `input_boolean.hpvc_negative_override_fault` and a persistent notification identify the stuck phase.
+
+<a name="omnibattery-21-setup-v200"></a>
+#### OmniBattery 2.1 setup
+
+1. Install and configure OmniBattery 2.1.0 separately. HPVC does not install or control it.
+2. Select **OmniBattery** in Optional Battery Setup for native battery coordination. Stop competing battery controllers, verify readiness, then turn on **Enable Batteries** in Master Control. If using OmniBattery for EV only, keep the intended independent battery source.
+3. For OmniBattery native EV ECO, select OmniBattery as the EV integration, enable native charger control, choose Solar or Solar + minimum, and configure HPVC's EV1 minimum and maximum charging watts. The native charger keeps control of current. Use the actual configured charger limits, not assumed phase counts. Enable HPVC EV ECO only once source switching and telemetry are ready. For a native EV-only installation, choose Disabled under Optional Battery Setup and leave Enable Batteries off. With an independent HBC battery fleet select HBC instead. OmniBattery's verified system/charger registry topology must contain no battery-device or battery-role entries before a missing fleet is classified as inactive; a disconnected battery is not a zero-battery installation.
+4. Choose EV First or Battery First. OmniBattery's battery-first native priority cannot be overridden by HPVC EV First. Monitor-only chargers, faults, disconnected or stale sources and non-solar modes do not request exceptional EV release.
+5. The snapshot recognizes standard new `omnibattery_` and legacy `marstek_venus_system_` entity IDs belonging to the OmniBattery integration. Automatic registry discovery is normally sufficient; the manual JSON entity map is hidden from the normal dashboard. For unusual renamed sources or an optional AC meter, edit the existing input_text.hpvc_omnibattery_mapping helper using Home Assistant Developer Tools → Actions (input_text.set_value). Example: `{"soc":"sensor.my_omni_soc"}`. Supported battery roles: `status`, `active`, `charge`, `discharge`, `soc`, `curtail`, `predictive`, `solar_to_battery`, `grid_to_battery`. EV roles: `ev_status`, `ev_power`, `ev_plugged`, `ev_online`, `ev_fault`. All native roles must be registry-owned and the EV entities must belong to the same charger device. Charger discovery uses native attributes and device classes rather than English display names. An optional exception is the **ac** role, which may point to a separately verified whole-fleet grid-side AC power sensor (W or kW, positive discharge and negative charge). The map is limited to 255 characters; prefer standard IDs where possible. Ambiguous automatic matches are not used.
+6. Verify native battery power (W), aggregate SOC and status, native EV mode and charger power. Native battery release is conservative: measured request minus actual charge power, at most 100 W per step, only for a healthy fully automatic fleet. A verified balanced, unblocked automatic fleet below 95% SOC can receive a bounded 100 W discovery step when positive price, PV, grid, cooldown and ownership gates allow it, followed by a 60-second observation and at least 180 seconds between probes. A missing/stale/blocked or mixed fleet does not earn extra battery PV release. The native curtailment decision, where present, gates exceptional releases; normal HPVC regulation remains authoritative. No off-grid battery/charger control is added. OmniBattery system power is its native aggregate (battery-bus values on hybrid/DC-coupled systems); only existing AC PV inverter control is covered by this release. Native battery-bus measurements are not used to reconstruct AC household demand or physical accuracy; an explicitly mapped, fresh signed whole-fleet AC meter is required for those battery-dependent metrics. Without it, native EV release uses a bounded site net-load estimate rather than claiming household attribution.
+
+Native EV discovery is bounded and does not guarantee solar-only charging. Set the minimum to the actual vehicle/phase startup requirement. See [Native OmniBattery EV discovery](03-how-it-works.md#native-omnibattery-ev-discovery) for timings and margins.
+
+The Main tab shows the selected battery provider when **Enable Batteries** is on. OmniBattery uses a live entities card with fleet count, operating status, SOC, charging/discharging power and individual names, SOC and power (up to six displayed directly; larger native fleets use a conditional list). Taper appears in Insights and reports, not the live card. The Batteries badge shows count, not watts; unavailable counts are hidden. See [Dashboard monitoring](03-how-it-works.md#dashboard-monitoring-and-price-intervals) for price chart semantics.
+
+Reports follow the selected battery provider even with Enable Batteries off (monitoring only). Disabled hides its battery section. Verified individual telemetry and native cutoffs are used; unknown configured limits are not invented. Actual ownership conflicts remain visible.
+
+OmniBattery taper coordination uses the integration’s existing **100% Charge Voltage Taper** control; HPVC never writes it. Insights and advanced report diagnostics display the native automatic-battery taper status; the live-status card omits taper details. When active or not verified, extra battery PV release and discovery are withheld until the next verified eligible evaluation. This does not disable normal limiting/restoration. Under Battery First, verified active taper with zero measured charging no longer reserves additional EV-blocking demand; actual taper charging and unverified evidence retain protection. If the taper is explicitly disabled by OmniBattery it is shown as Disabled, not as a fault.
+
+Both optional setup cards use blue for intentionally unconfigured selections or pending validation, green for a validated configuration even if its Master Control switch is off, and amber for actual source, configuration or ownership problems. A green configured alert does not mean that coordination is switched on.
+
+See [Insights](03-how-it-works.md#canonical-insights-classification) for provider-scoped events and recovery rules.
+
+Both source selectors place Disabled first, then alphabetically ordered providers. Enable Batteries preserves its restored preference across temporary startup/reload readiness gaps. A direct invalid ON attempt is rejected after a one-second recheck, resets the switch and displays a five-second warning. Disabled background enforcement waits two seconds; invalid readiness persisting for 120 seconds turns coordination off. Re-enable manually after resolving persistent faults. Normal taper, price and charge-blocking conditions do not themselves invalidate setup. Details: [switch troubleshooting](04-troubleshooting.md#enable-batteries-switches-off). Existing helper IDs are retained.
+
+<a name="universal--manual-batteries-v200"></a>
+#### Universal / Manual batteries
+
+Select **Universal / Manual** in Optional Battery Setup, expand **Show manual configuration** and select 1–6 batteries. Paste the entity IDs into each battery's helpers. HPVC observes the external battery controller; it never sends battery commands. Configure each battery independently, not both a fleet aggregate and its individual members.
+
+| Setting | Required values |
+| --- | --- |
+| Battery name | Optional display name; defaults to Battery 1–6. The numbered setup heading is hidden for a single battery. |
+| Actual AC power entity | Sensor/number reporting signed W or kW (not energy in kWh) |
+| Battery SOC entity | Sensor/number reporting percent |
+| Charging power convention | **Negative when charging** (default), or **Positive when charging** |
+| Demand detection | **Charging status / strategy entity** or **Automatic power detection** |
+| Charging demand entity and values | For strategy detection, enter the entity ID and comma-separated active states (e.g. Charge, Charge PV or on). Hidden for automatic detection. |
+| Maximum charging power | Positive watts, or an entity with W/kW unit |
+| Charging target SOC | Target percent, e.g. 100, or an entity with % unit |
+| Optional available charging power | Effective charging-power ceiling (W/kW), useful when the BMS derates |
+| Optional availability / native taper entity | Boolean state, on/true = available or taper active; off/false = unavailable or taper inactive |
+
+Automatic detection requests release only after at least 50 W measured charging; it cannot start a charge from idle. Strategy detection can request release before charging begins. Both use a measured headroom budget, native/near-target taper protection, and existing price, grid, inverter bounds, write verification and cooldown gates. Power and optional available charging power must be reported within 120 s; SOC and dynamic demand/availability/taper status within 7200 s. HA input helpers used as configuration are exempt from the periodic status-report requirement. Invalid, duplicate or stale required telemetry blocks extra PV release (ordinary PV control remains available). The optional taper flag withholds extra release while active; near the charging target or at 90% SOC, HPVC counts at most 25 W of headroom per already-charging battery per step, subject to the 100 W fleet cap. No battery schedule or price intervals are inferred from unknown data.
+
+Stop other active HBC/OmniBattery battery managers or select the correct native provider first. HPVC detects their known authority states and refuses competing or unverified control. For other vendors the user must ensure external battery controller ownership. Enable Batteries only after the setup status is ready. A change of provider uses the existing pause, drain, validate and resume handover. Manual configuration is restored by HA helpers after restart.
+
+### EV ECO setup and solar priority
+
+EVCC and EV-Control Pro support up to two loadpoints/cars respectively; Universal / Manual supports up to two chargers, and OmniBattery supports one native charger.
+
+In v2.0.0, the optional EV source selector uses **Disabled** instead of the former **None** option, matching the battery source selector. Disabled turns EV ECO off, releases any HESC lease and retains the saved adapter mappings. Select a valid provider before enabling EV ECO.
+
+In **Control States** and the six-hour history, **Battery PV Release** is the display name for the existing HBC charge-priority active indicator (`binary_sensor.hpvc_charge_priority_active`). **EV ECO PV Release** is a separate indicator. Both can be on during simultaneous eligible battery/EV PV-release activity; the EV first / Battery first selection still governs competing release requests. The entity IDs are unchanged.
+
+EV ECO is an **optional** addition to HPVC. Start with **Enable EV ECO OFF** and configure the selected **Data / coordination source** before enabling it. The supported choices are **EVCC**, **EV-Control Pro (HESC)**, **OmniBattery**, and **Universal / Manual**; Disabled is the off option. You can select a different source while EV ECO is ON; HPVC first pauses coordination, verifies the previous release has settled, validates the destination and restores ON only if successful. An OFF preference stays OFF. Saved Manual mappings are retained where supported. Selecting a source does not instruct a charger to start.
+
+| Source | Required evidence | EV charging authority |
+|---|---|---|
+| EVCC | Ready EVCC integration or read-only add-on/API snapshot with correct EV1/EV2 loadpoint and fresh mode/connection/power | EVCC |
+| EV-Control Pro (HESC) | Full-PV verified handshake or independent adaptive solar telemetry | EV-Control Pro |
+| OmniBattery | Verified native charger control, solar mode, connection and measured power | OmniBattery |
+| Universal / Manual | Mapped ECO mode, actual W/kW charging-power sensor, and reliable connection/charging-status evidence | Charger or external ECO manager |
+
+#### EVCC
+
+Select EVCC and verify the selected one or two loadpoints, current mode, car connection and fresh actual charging power. Native integration or read-only add-on/API evidence must be ready. EVCC remains responsible for charger current and phase behavior.
+
+#### EV-Control Pro (HESC)
+
+EV-Control Pro 5.1.0 uses the existing HESC interface. Selecting this provider displays a PV release mode selector below the source selector. Full PV release is the default for existing configurations. 
+
+**Full PV release:** Turn Use HPVC on in EV-Control Pro and use its full-output acknowledgement workflow. HPVC confirms inverter limits before acknowledging; partial availability is not a full ACK.
+
+**Adaptive mode:** Set Use HPVC OFF, EV-Control Pro enabled ON, Shadow mode OFF, Charge on sun ON, and enable controls for one or two cars. 
+
+**Automatic power bounds:** HPVC reads HESC’s charger-scoped forecast start threshold (W) for adaptive PV discovery when a single charger or equal thresholds across a verified two-charger topology make attribution unambiguous. It reads each car’s fresh Charging power for the plan sensor (W/kW) as the estimated maximum, capped by verified installer current settings (conservative three-phase ceiling; the lower ceiling if attribution is ambiguous). HESC’s start threshold is not a physical minimum current and is not retained as a floor during measured tracking. 
+
+**Manual fallback:** Only missing or ambiguous bounds show the existing manual HPVC inputs (EV1 is shared with OmniBattery); compare fallback values against the actual charger configuration. Different thresholds for two chargers cannot be attributed from HESC 5.1.0’s public entity data, so configure those start limits manually. If native charger settings or a planning sensor are present, Adaptive requires a verified installer ceiling. Missing, invalid or mismatched installer data blocks release, as does disagreement between raw connection or solar mode and HESC diagnostics. Legacy setups without native bounds can still use manual limits. Neither HESC settings nor charger current are changed. 
+
+**Two-car operation:** EV slots are discovered from native car devices in sorted car-control entity ID order. HPVC checks each connected charger, native solar mode and fresh actual power. Only one eligible connected ECO car may own adaptive release at a time; ambiguous simultaneous ECO demand or another controlled car drawing more than 100 W blocks exceptional release. 
+
+**Mode switching:** Switch modes with EV ECO paused; changing modes automatically turns it off, so re-enable it after verifying the settings. HPVC never changes EV-Control Pro settings or charging current. Verify Adaptive on your actual charger and inverter before relying on it. Configure the charger in EV-Control Pro; no manual charger mapping is required. Its full-PV acknowledgement is never asserted for an adaptive partial limit. The legacy spelling remains accepted internally during migration; only EV-Control Pro (HESC) is selectable. If an old saved HESC selection falls back to Disabled during upgrade, reselect EV-Control Pro (HESC) and enable EV ECO only after verifying readiness. Internal HESC entity IDs are unchanged.
+
+#### OmniBattery EV ECO
+
+Select OmniBattery for the EV source, enable its native charger control and choose an eligible solar mode. Configure the EV1 minimum and maximum charging watts in Advanced configuration using the actual charger operating range. One native charger is supported. See [OmniBattery 2.1 setup](#omnibattery-21-setup) for ownership and EV-only setups.
+
+#### Universal / Manual EV ECO
+
+**EV1/EV2:** Configure the available charger count and verify each charger's states. For Manual, the optional **Charging status entity** uses user-defined **Connected**, **Charging**, and **Waiting for solar** values (use comma-separated states in **Connected value (comma separated)**, e.g. Waiting for RFID, Waiting for Charging); only map Waiting for solar to a charger status independently known to mean actual solar waiting. Power sensors require explicit W/kW metadata or an otherwise unambiguous supported unit mapping. **Fixed** power uses a required-W value, while **Adjustable / Dynamic** uses minimum and maximum W (or valid numeric W/kW sensor entities). EV power settings are used for ECO monitoring and PV-release bounds.
+
+#### Solar priority
+
+**EV First** gives eligible EV-specific PV release priority. **Battery First** reserves PV for the selected battery provider’s verified competing demand or measured charging, including HBC Charge/Charge PV, OmniBattery or Universal / Manual. Battery First can protect battery demand even when Enable Batteries is off; unknown competing evidence can block extra EV release. It does not force an already charging EV to slow down or override the external controller’s policy.
+
+The all-in import price **at or below €0/kWh** vetoes EV-driven full-PV release; normal HPVC inverter-control safety checks remain in effect. EV ECO and source readiness indicators describe configuration/data availability, not proof that a vehicle is charging or a physical PV release has completed.
+
+See [EV ECO operation](03-how-it-works.md#ev-eco-pv-priority-coordinator) and [EV troubleshooting](04-troubleshooting.md#ev-eco-and-source-switching).
+
+#### Automatic integration handover
+
+Select a different battery or EV provider directly even if its coordination switch is ON. HPVC pauses that switch, waits up to 120 seconds for fresh runtime proof of old release quiescence, then validates the requested source and ownership with a further bounded wait (EVCC discovery can add time). Existing ordinary inverter minimum/restore logic remains active. A failed, superseded or interrupted handover keeps the affected switch OFF. Disabled cancels the handover and never resumes; if a battery drain cannot be verified, select Disabled and retry only after reviewing the previous manager and Node-RED. If EV setup fails, prior mappings are restored where possible; review readiness and turn EV ECO on manually. Source switching does not start or stop the external battery or charger controller. HPVC settles any existing HPVC-owned HBC override or HESC release acknowledgement before handover.
+
+#### Controller ownership and coexistence
+
+HPVC checks battery and EV management independently. Multiple integrations may remain installed. Only a single selected, eligible controller per lane may receive exceptional PV-release coordination.
+
+| Lane | Supported authority evidence |
+| --- | --- |
+| Battery — HBC | HBC master mode **Full control** and Node-RED ready. Manual control / Marstek control relinquish HBC's normal automatic control; confirm handover and stop competing writers before switching. Missing helpers or verified registry-only leftovers are absent; ordinary unavailable control helpers are unverified. |
+| Battery — OmniBattery | Fresh registered automatic or manual battery fleet; zero configured batteries or verified charger-only registry topology is inactive. Missing or ambiguous fleet evidence is unknown. A mixed/manual or unresponsive fleet does not earn battery release. |
+| EV — HESC | Native enabled/shadow/per-car control as represented by the existing HESC conflict/availability checks. |
+| EV — EVCC | Registered loadpoint modes or configured fresh HTTP mode evidence. Active modes compete; all verified off is inactive. |
+| EV — OmniBattery | Fresh registered native charger controlled status (or matching fresh registry snapshot evidence). More than one controlled native charger is not supported; monitor-only chargers can coexist. Controlled mode Off still retains charger authority. |
+
+After uninstalling HBC, unload its HA package and remove its Node-RED flows. HPVC ignores remaining unavailable registry placeholders only when the current local control helpers and the fresh HA snapshot both confirm they are absent or registry-only. No foreign entity is deleted. Reload/restart Home Assistant if the former package is still loaded. An unavailable helper without the restored marker is not proof of removal. The setup alert and report identify the blocking provider.
+
+If another supported manager is active or cannot be verified inactive, HPVC withholds affected exceptional release and checks again immediately at queued inverter dispatch/retry. The report lists each lane's evidence; Insights and the live control reason identify conflicts. Ordinary PV regulation, minimum/night/disable restoration and uninstall remain available. HPVC never disables or deletes competing integrations, and cannot detect arbitrary third-party writers, offline controllers or manual chargers without exposed authority telemetry. Check the actual physical controller handover; do not treat this software interlock as electrical protection.
+
+<details>
+<summary>Advanced: optional diagnostic entities</summary>
 
 ### Optional diagnostic compatibility sensors
 
-The package intentionally retains these nine schema-11 diagnostic sensors even though the supplied dashboard and control flow read the compact diagnostics JSON directly:
+The following diagnostic sensors remain available for existing dashboards, history and user automations:
 
 - `sensor.hpvc_daily_band_excursions`
 - `sensor.hpvc_daily_rms_control_error`
@@ -317,9 +447,11 @@ The package intentionally retains these nine schema-11 diagnostic sensors even t
 - `sensor.hpvc_tracking_error_continuity_gap_excluded`
 - `sensor.hpvc_tracking_error_factor_state`
 
-They are retained for backward compatibility with v1.4.3 installations and for user automations, history cards, or external dashboards. Removing them from the package would leave existing installations with orphaned entity-registry entries. They are therefore **public diagnostic outputs**, not runtime dependencies.
+These are optional **public diagnostic outputs**, not additional configuration requirements.
 
-Every HPVC template entity now declares an explicit `default_entity_id`. This keeps fresh-install entity IDs deterministic, lets Smart Update identify newly introduced package entities without guessing from `unique_id`, and lets release validation prove exact uninstall ownership even if an existing registry entity has been renamed by the user.
+HPVC template entities use explicit `default_entity_id` values so Smart Update can identify newly introduced entities and maintenance can distinguish HPVC-owned registry entries, including renamed entities.
+
+</details>
 
 ### Update and uninstall persistence
 
@@ -329,9 +461,11 @@ A **full uninstall** resets HPVC helpers to shipped/fresh-install values before 
 
 For the complete uninstall procedure and the files removed automatically, see [Installation → Full uninstall](01-installation.md#full-uninstall).
 
+### EV manager and Home Assistant automations
+
+See [Node-RED flow architecture](03-how-it-works.md#node-red-flow-architecture) for the EV Integration Manager, HA scripts and independent safeguards. Deploy the entire matched package and flow together.
+
 ### Next steps
 
 - [Understand the control sequence](03-how-it-works.md)
 - [Troubleshoot unexpected behavior](04-troubleshooting.md)
-
-[← README](../README.md) · [Installation](01-installation.md) · [Configuration](02-configuration.md) · [How it works](03-how-it-works.md) · [Troubleshooting](04-troubleshooting.md) · [Inverter compatibility](05-inverter-compatibility.md)

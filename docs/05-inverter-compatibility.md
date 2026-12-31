@@ -2,9 +2,15 @@
 
 ## Inverter compatibility
 
-Home PV Control (HPVC) v1.6.2 controls inverter output through either a writable Home Assistant `number` entity or a configurable Home Assistant **Action/service** adapter. Limits can be expressed in **Watts** or **Percent**, while HPVC continues to calculate internally in Watts.
+Home PV Control (HPVC) v2.0.0 controls inverter output through either a writable Home Assistant `number` entity or a configurable Home Assistant **Action/service** adapter. Limits can be expressed in **Watts** or **Percent**, while HPVC continues to calculate internally in Watts.
 
 Compatibility depends on the **Home Assistant integration and the entities it exposes**, not only on the inverter brand or model. A writable grid-export limit is not automatically equivalent to an inverter active-power limit: HPVC expects to control the inverter production ceiling itself.
+
+### Battery and EV compatibility
+
+Optional battery and EV coordination reuses **the same HPVC inverter adapters, limits, independent readbacks and safe-restore behavior** described below. EV First/Battery First does not bypass any inverter capability or safety requirement. Universal / Manual, EVCC, OmniBattery and EV-Control Pro Adaptive use eligible PV release; EV-Control Pro Full PV release retains its verified full-output acknowledgement protocol. Choosing an EV source does not change the inverter-control method and does not make unsupported inverter hardware supported.
+
+HPVC sets **inverter output limits**, not EV current, HBC, OmniBattery or manual battery limits, or a grid export limit. Enphase DPEL operating-mode protection is mandatory: HPVC does not modify the DPEL enable/mode settings or silently overwrite an existing Export policy. Restoring a production ceiling does not change any operator-defined Export limit. See the Enphase section and [troubleshooting](04-troubleshooting.md) for recovery checks.
 
 ### Adapter model
 
@@ -44,7 +50,7 @@ The matrix below describes integration fit, not a guarantee for every model/firm
 | **FoxESS** | **Not confirmed / not suitable** | Verified writable controls are mainly grid import/export limits rather than a simple inverter-generation ceiling. |
 | **Kostal Plenticore** | **Not confirmed / not suitable** | No consistently verified writable inverter active-power-limit entity suitable for HPVC was found. |
 | **ABB / FIMER** | **Not confirmed / not suitable** | SunSpec/export-control support exists, but a generic directly usable HPVC inverter-output entity has not been verified. |
-| **Enphase Envoy + Enphase Envoy Installer 0.10.2+ (including 0.11.x)** | **Compatible by design — auto-detected DPEL adapter** | The custom integration exposes `switch.envoy_*_dpel_enabled`, `number.envoy_*_dpel_limit` (W) and `select.envoy_*_dpel_mode` (`Production` / `Export`). HPVC auto-detects each complete DPEL triplet as one controller slot, keeps DPEL enabled, requires `Production` mode before a Watt write, and controls the native DPEL Limit through the normal Number-entity path. Enphase microinverters behind one Envoy do not consume individual HPVC slots. |
+| **Enphase Envoy + Enphase Envoy Installer 0.10.2+ (including 0.11.x)** | **Compatible by design — auto-detected DPEL adapter** | The custom integration exposes `switch.envoy_*_dpel_enabled`, `number.envoy_*_dpel_limit` (W) and `select.envoy_*_dpel_mode` (`Production` / `Export`). HPVC auto-detects each complete DPEL triplet as one controller slot, **requires DPEL already enabled and in `Production` mode** before a Watt write, and controls the native DPEL Limit through the normal Number-entity path. HPVC never enables DPEL or changes its operating mode automatically. Enphase microinverters behind one Envoy do not consume individual HPVC slots. |
 | **Qcells** | **Not confirmed / not suitable** | No verified generic HPVC-compatible inverter-output control was found. |
 | **Delta** | **Not confirmed / not suitable** | Model-level Modbus control may exist, but no verified generic Home Assistant entity suitable for HPVC was found. |
 | **KACO** | **Not confirmed / not suitable** | No verified directly usable HPVC inverter power-limit entity was found. |
@@ -53,7 +59,7 @@ The matrix below describes integration fit, not a guarantee for every model/firm
 
 ### OpenDTU / Hoymiles auto-detection
 
-HPVC v1.6.2 can automatically discover Hoymiles inverter devices published by OpenDTU through Home Assistant MQTT Auto Discovery. The preferred automatic control is the writable **non-persistent absolute** limit in watts, corresponding to OpenDTU's `limit_nonpersistent_absolute` command semantics. HPVC prefers Home Assistant entity/device registry metadata so user-renamed entity IDs remain usable, and it verifies that the entity belongs to an MQTT/OpenDTU/Hoymiles device before registering it.
+HPVC v2.0.0 can automatically discover Hoymiles inverter devices published by OpenDTU through Home Assistant MQTT Auto Discovery. The preferred automatic control is the writable **non-persistent absolute** limit in watts, corresponding to OpenDTU's `limit_nonpersistent_absolute` command semantics. HPVC prefers Home Assistant entity/device registry metadata so user-renamed entity IDs remain usable, and it verifies that the entity belongs to an MQTT/OpenDTU/Hoymiles device before registering it.
 
 The automatic adapter uses the native Number-entity min/step and Watt state, counts one OpenDTU inverter device as one HPVC controller slot, reuses empty Number slots first, deduplicates a manually entered copy of the same number, and respects the existing ten-controller maximum. Rated/full power is preferably taken from OpenDTU `/api/limit/status` `max_power`, then from a cached confirmed API value. If neither is available, HPVC requires the effective slot's manual **Full Limit**. 
 
@@ -63,7 +69,7 @@ When registry metadata is unavailable, HPVC accepts only the conservative offici
 
 ### Enphase DPEL auto-detection
 
-HPVC v1.6.2 can automatically discover the DPEL entities exposed by **Enphase Envoy Installer 0.10.2 or newer**. No HPVC slot needs the word `enphase`, and no custom action/service adapter is required. A complete controller consists of:
+HPVC v2.0.0 can automatically discover the DPEL entities exposed by **Enphase Envoy Installer 0.10.2 or newer**. No HPVC slot needs the word `enphase`, and no custom action/service adapter is required. A complete controller consists of:
 
 - `switch.envoy_*_dpel_enabled`
 - `number.envoy_*_dpel_limit`
@@ -73,7 +79,7 @@ With Enphase Envoy Installer **0.11.x**, each microinverter may additionally exp
 
 A complete Envoy DPEL controller counts as **one** of HPVC's maximum ten effective controller slots. Auto-detection first fills reusable empty Number slots and then appends additional Envoys after the configured manual slots. If the same `number.*_dpel_limit` is already configured manually as a Number-entity slot, HPVC enriches that slot instead of creating a duplicate and normalizes it to native **Watt** command/readback semantics while preserving manually configured HPVC Max/Min power. This prevents an older/manual `Percent` selection from scaling a DPEL Watt command incorrectly. If all ten effective slots are already occupied, automatic Enphase attachment is blocked and reported as a configuration problem.
 
-For safety, HPVC treats DPEL **Production** mode as the only valid mode for its production-ceiling algorithm. When DPEL is disabled or its mode is `Export`, HPVC first requests `Enabled + Production` and deliberately defers the Watt-limit write until the next control evaluation confirms those states. This prevents a failed mode change from interpreting an HPVC production target as an export limit. Once ready, HPVC writes the native DPEL Limit with `number.set_value` and uses that same local entity for command-state readback/verification.
+For safety, HPVC treats DPEL **Production** mode as the only valid mode for its production-ceiling algorithm. When DPEL is disabled or its mode is `Export`, HPVC **refuses the Watt-limit write without sending any switch/select commands**. Only an authorized operator may deliberately enable DPEL and choose `Production` after checking whether the existing Export policy is mandatory. This prevents a failed mode change from interpreting an HPVC production target as an export limit. Once ready, HPVC writes the native DPEL Limit with `number.set_value` and uses that same local entity for command-state readback/verification.
 
 ### Adapter requirements
 
@@ -99,11 +105,13 @@ Safe disable, external PV release and safe-uninstall restore use the same config
 
 During full uninstall, HPVC keeps inverter configuration intact until safe shutdown is resolved so configured reachable inverters can be restored through the normal verification/retry path. For the complete uninstall sequence, see [Installation → Full uninstall](01-installation.md#full-uninstall).
 
-Manual-disable completion also requires independent full-limit evidence in v1.6.2. An Action/service adapter without readback can send a restore but remains pending verification; cached commands cannot establish physical completion.
+Manual-disable completion also requires independent full-limit evidence. An Action/service adapter without readback can send a restore but remains pending verification; cached commands cannot establish physical completion.
 
 A real readback remains recommended. Without independent readback, HPVC can confirm its command path but cannot prove the physical inverter response beyond the semantics exposed by the selected integration.
 
-### Existing manual controllers when upgrading from v1.5.6
+### Existing manual controllers when upgrading
+
+<a name="existing-manual-controllers-when-upgrading-from-v156"></a>
 
 HPVC reuses a manual Number-entity slot when it matches an automatically detected Enphase DPEL or OpenDTU/Hoymiles controller. If the manually selected Number entity is different, HPVC migrates the **effective runtime slot** only when Home Assistant's entity registry confirms that both entities belong to the **same physical device**. The slot number and configured Full/Min power remain intact; only the runtime limit command uses the auto-detected controller. The saved manual helper fields are deliberately not deleted or overwritten, to support rollback.
 
@@ -111,8 +119,20 @@ A manual Action/service controller is not automatically converted on device evid
 
 This migration is designed for repeated restarts and offline devices, but **has not been field-tested on real hardware**. Keep a Home Assistant backup and verify inverter limits after updating.
 
-### Manual controller migration safety
+#### Manual controller migration safety
 
 During an upgrade, existing manual Enphase/OpenDTU settings remain saved. HPVC reuses a slot only when it can confirm the same controller. If a manual controller has no Home Assistant registry device identity, a potentially overlapping automatic controller is held rather than added. Settings → Inverters shows a migration warning in that case; the published Reason also appears in diagnostic reports. Check entity/device identity before enabling additional automatic control. Distinct verified devices can operate in separate slots.
 
-[← README](../README.md) · [Installation](01-installation.md) · [Configuration](02-configuration.md) · [How it works](03-how-it-works.md) · [Troubleshooting](04-troubleshooting.md) · [Inverter compatibility](05-inverter-compatibility.md)
+### Enphase DPEL stale-cap and operator-mode safety
+
+- HPVC **never enables DPEL or switches Export/Production mode**. A configured Export restriction remains operator-owned.
+- If DPEL is disabled, unavailable or in Export mode, HPVC blocks Production-limit writes and marks the previously stored cap as **unverified**. An initial Node-RED start is also treated as unverified.
+- When an operator switches DPEL back to enabled + Production, the Envoy **may apply a stored old production cap immediately**, before HPVC can send a fresh target. **Verify/reset the stored production limit using an appropriate authorized Enphase procedure before manually switching modes**; HPVC cannot make that transition atomic.
+- HPVC requests adapter resynchronization after the mode becomes ready; its stale status clears only after the normal inverter readback verifier confirms an applied write, not when a write is merely queued. Node-RED warns on observed mode transitions.
+- Do not depend on HPVC to restore an Export policy or clear a stale Envoy cap while DPEL is outside Production.
+- Live Enphase gateway/firmware testing remains required.
+
+<a name="omnibattery-v200"></a>
+### Battery and EV controller boundaries
+
+Battery and EV provider ownership checks govern exceptional PV release only. The inverter adapters and ordinary safety/restoration paths remain independent. HPVC does not send native OmniBattery battery/charger commands. See [Controller ownership and coexistence](02-configuration.md#controller-ownership-and-coexistence).

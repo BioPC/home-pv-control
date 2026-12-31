@@ -1,5 +1,78 @@
 # Changelog
 
+## v2.0.0
+
+Major release following v1.6.2.
+
+### Added
+
+**Battery integration**
+
+- Shared HBC / HBC+ source selection, with automatic HBC+ v1.4 detection when runtime authority, supported version, health and heartbeat are verified. Preserve original HBC control and existing entities.
+- HBC+ negative-price charging uses the native strategy arbiter with a renewable hold and acknowledged release. HPVC preserves and restores its owned charge-goal change without overriding manual or higher-priority strategy changes.
+- Native OmniBattery 2.1.0 battery and EV integration through registry-owned telemetry. Battery and EV source selections remain independent; charger-only installations can use the native EV source without battery coordination.
+- Universal / Manual battery setup supports up to six batteries, signed AC watts or kW, SOC, explicit charging demand or automatic power detection, charging limits and target SOC. Optional available power, availability and taper mappings provide additional safeguards; automatic detection does not initiate charging from idle.
+- Provider-neutral battery PV release uses verified demand and headroom. OmniBattery native taper and curtailment restrictions remain owned by OmniBattery.
+
+**EV ECO**
+
+- EVCC, EV-Control Pro (HESC), OmniBattery and Universal / Manual solar-charging integration. Up to two EVs are supported where the selected source permits; OmniBattery supports one native charger.
+- EV-Control Pro 5.1.0 offers Full PV release and Adaptive. Adaptive uses verified native solar thresholds and plan-power bounds when available, with manual fallback for missing or ambiguous values. Independent solar mode, fresh actual power and a verified installer ceiling are required where native bounds are present. Only one eligible adaptive ECO owner is permitted at a time.
+- Manual EV configuration supports fixed or adjustable power, connection/status detection, comma-separated connected values and optional charging, stopped, finished, waiting-for-solar and error mappings.
+- EV First and Battery First prioritize eligible additional solar allowance without directly changing battery strategy or EV charging current.
+
+**Dashboard and reports**
+
+- Unified battery count and selected-provider live status, including battery names, individual SOC and AC or native battery power. Larger native fleets remain available through an additional conditional list.
+- Native OmniBattery Price Intervals graph using its public 15-minute price timeline and available extended horizon; no internal price grid or HBC fallback is required.
+- Selected-provider battery and EV diagnostics in both HTML and TXT, including telemetry health, battery capacity, native voltage taper, solar priority and release ownership.
+- Shared operational Insight identity, category and severity; selected-provider filtering in dashboard and reports without discarding history or ownership-conflict events.
+- Two floating HTML report controls for collapsing sections and returning to the top, and a native embedded UTF-8 TXT download.
+
+### Changed
+
+- Battery and EV selectors list Disabled first, then available sources alphabetically. The legacy HESC and None spellings are migrated internally; only EV-Control Pro (HESC) is selectable.
+- Integration switching automatically pauses the affected coordination switch, waits for verified previous release and handover, validates the requested destination and resumes only when appropriate. Disabled, failed or interrupted selections remain OFF. An earlier OFF preference is preserved.
+- Enable Batteries now gates the selected battery provider's active release without disabling the external controller or ordinary PV safety. Temporary startup/reload readiness gaps preserve the previous enabled preference; prolonged invalidity turns it OFF and requires manual re-enabling.
+- Consistent blue unconfigured/pending, green ready and amber problem feedback for battery and EV setup. A valid configuration is not the same as active coordination.
+- Daily Control Accuracy and reports distinguish measured tracking, response, load changes, PV availability and unknown evidence; native aggregate battery-bus power is not assumed to be AC household power.
+- Battery/PV/EV/price Insight colours are consistent: purple, yellow, blue and green; genuine fault severity overrides with red. The dashboard shows ten grouped events, HTML includes grouped current-day events and TXT retains individual available entries.
+- Power Flow header readings use the plotted five-minute kW averages and independently toggle the corresponding curves (ApexCharts Card 3.0+).
+
+### Fixed
+
+- Enable Batteries follows EV ECO activation feedback: invalid direct activation is rechecked, rejected and returned to OFF before displaying the warning. Configuration readiness and switch states are handled independently.
+- Removed duplicate battery-count and SOC badges and the redundant battery PV release row from OmniBattery Live Status. Actual SOC remains visible in the card; taper details remain in Insights and reports.
+- Corrected OmniBattery price/action colours, including simultaneous versus sequential activity, matching the current price header to observed current-interval action. Future pricing extends only as far as the published valid intervals and projections allow; missing prices are gaps.
+- OmniBattery native discovery uses bounded progressive PV release and verified solar response. Missing telemetry, blocked charging, native curtailment and ambiguous ownership cannot establish demand. Verified idle taper no longer reserves phantom battery demand under Battery First.
+- Registry discovery handles renamed native entities and verified inactive HBC leftovers without accepting unverified controller absence.
+- Manual battery and EV readiness use the configured detection method and verified telemetry. Battery AC and available power require reports within 120 seconds; SOC and dynamic status mappings within two hours. Static configuration input helpers are exempt from periodic status reports.
+- EV Insights differentiate charging, stopped, solar-idle, explicitly reported waiting/finish/error and recovery across providers. Missing startup evidence or zero watts does not fabricate transitions.
+- Same-cycle duplicate telemetry faults and repeated write episodes are grouped without suppressing distinct affected devices; confirmed recovery requires stable matching evidence.
+- Reports display actual retained inverter write results, no-sample accuracy markers, measured and unverified telemetry, and separate PV-release authorization and HESC acknowledgement. The selected-provider view excludes stale diagnostics from inactive providers.
+- Corrected Home Assistant startup and reload event listeners, report deadline recovery, HTML navigation, TXT download and UTF-8 maintenance response handling.
+
+### Safety and maintenance
+
+- Revalidate queued exceptional PV increases against a 30-second evaluation allowance, provider identity, current configuration, fresh core readings, price/grid limits, battery headroom, taper and actual EV eligibility. Normal limiting, minimum-PV protection and restoration remain independent.
+- Independent battery and EV authority checks reject conflicting or unverified competing managers. Battery First rechecks eligible battery demand at dispatch; it cannot force an EV already charging to reduce current.
+- HBC / HBC+ negative-price override restoration preserves prior strategy or releases the owned native hold; unverified release retains the restoration lock.
+- Smart Update refuses same-version or older releases, preserves unrelated flows, validates replacement files and verifies rollback. Orphan activation recovery now compares the running Maintenance tab version, scoped package marker and live HA installed version; missing state, version mismatch, active transactions and uncertain locks refuse automatic clearing. In-progress clears before the final reload gate.
+- Maintain verified full-limit restoration, including outstanding removed-inverter obligations and Enphase DPEL operator-mode protection. Safe disable and cancel automatic resume remain independent of optional integrations, including when Node-RED is unavailable.
+- Full uninstall retains configuration until safe shutdown and override release are verified. Exact owned-flow and entity cleanup includes renamed helpers, verifies the final state after HA Core restart, and refuses destructive cleanup when ownership or restoration is uncertain. Unexpected managed-directory contents stop automatic deletion. Shared flows, external integration entities, recorder history and alternate context stores are not broadly deleted. Keep Node-RED running during the requested Home Assistant Core restart; wait for verified completion before reinstalling.
+- Automatic maintenance remains limited to supported installations with appropriate readback and Supervisor/Node-RED access. Follow manual recovery guidance when automatic verification cannot complete.
+
+### Upgrade notes
+
+> [!IMPORTANT]
+> Direct upgrade from v1.6.2 is supported using the [manual upgrade procedure](docs/01-installation.md#manual-upgrade). Do not use the old Smart Update, automatic Remove HPVC flows or Full uninstall in v1.6.2 or earlier unpatched builds; they can corrupt Unicode in unrelated Node-RED flows.
+
+- Back up configuration, saved data and all flows. Disable HPVC, verify inverter restoration and release any owned HBC override before removing the old verified tabs.
+- Install the matching v2.0.0 Home Assistant package, dashboard and full Node-RED flow. Review sensor mappings, inverter limits and optional source selections before enabling control.
+- Optional integrations default to Disabled when a valid preference is unavailable. Re-select HBC / HBC+ or EV-Control Pro (HESC) if necessary and enable their coordination deliberately.
+- Home Assistant Core 2025.12+, Node-RED Home Assistant WebSocket 0.82.0, Global Context Store and ApexCharts Card 3.0.0+ form the documented installation baseline. Node.js 22 is recommended for standalone installations.
+- Verify device behavior, update/recovery and uninstall on the installed environment. See the [release notes](RELEASE_NOTES.md) and [documentation](docs/README.md).
+
 ## v1.6.2
 
 ### Follow-up fixes — manual stop and orphan activation gate
@@ -15,7 +88,7 @@
 - Static checks cannot establish every asynchronous Home Assistant event-order or inverter behavior: conduct live testing before unattended deployment.
 
 ### Runtime-health shutdown and recovery
-- Fix a safety-guard regression that cleared `hpvc_auto_resume_pending` whenever a previously healthy Node-RED runtime became temporarily `Incomplete`, `Stale`, or otherwise not `Ready`. HPVC continues to fail closed, without automatically restarting control during an unhealthy period.
+- Fix a safety guard that cleared `hpvc_auto_resume_pending` whenever a previously healthy Node-RED runtime became temporarily `Incomplete`, `Stale`, or otherwise not `Ready`. HPVC continues to fail closed, without automatically restarting control during an unhealthy period.
 - Record a persistent `hpvc_runtime_ready_session` witness only when HPVC was already enabled with healthy Node-RED flows, valid configuration/inputs, completed onboarding and no update gate. Only a witnessed runtime interruption is eligible to arm automatic recovery; an attempted first enable while unhealthy stays off.
 - Trigger automatic recovery when Node-RED runtime health returns to `Ready` (as well as when other safety prerequisites recover), require five seconds of continuously valid conditions and no Smart Update activation gate, then clear the pending latch.
 - Direct manual switch-off cancels both automatic recovery and the healthy-session witness. First-install initialization resets the witness; other original shutdown, inverter restoration, Night Restore and maintenance safeguards remain in force.
@@ -47,7 +120,7 @@
 - Tighten the Reason layout spacing and clarify the disabled-state prompt when required inputs and flows are ready.
 
 ### Validation and limitations
-- Source syntax, package structure and simulated regression checks are not substitutes for live Smart Update, Home Assistant reload, inverter readback, flow-removal or uninstall acceptance tests.
+- Verify Smart Update, Home Assistant reload, inverter readback, flow removal and uninstall on the installed environment.
 - Heartbeats confirm recent activity in each tab, not complete flow-inventory or control-pipeline health. Full Uninstall continues to require a functioning Maintenance flow.
 
 ## v1.6.0
@@ -90,7 +163,6 @@
 
 ### Validation and release limitations
 
-- Expanded source and mocked-runtime regression coverage for inverter discovery, dispatch, maintenance, HBC, rendered HA templates and reports. Development test tools and GitHub CI are **not included** in the clean distribution archive.
 - Live Linux/HA uninstall, update/rollback, nighttime restart and physical Enphase/OpenDTU restoration remain **unverified**. Treat this build as a release candidate until those tests are completed.
 
 ## v1.5.6 — 2026-10-14
@@ -106,14 +178,10 @@
 - The `awaiting_quick_reload` user boundary and protection for genuine incomplete/live transactions remain unchanged.
 - Added conservative orphan reconciliation for the remaining `transaction.json`-missing case: v1.5.6 clears stale update gates only when no local destructive/update phase is active, no updater/reclaim/fresh activation lock exists, and the managed package independently verifies as v1.5.6. The runtime gate is cleared last and HA state is re-verified.
 
-### Validation
+### Compatibility and verification
 
-- Extended release validation for the five managed tabs, dynamic 2–60 second cadence/default 10 seconds, independent External Release lease safety and Maintenance-tab ownership.
 - Confirmed HBC integration does not force `Dynamic`: only executing `Charge`/`Charge PV` activates Charge Priority; valid states such as `Self-consumption` remain valid non-Charge-Priority execution status.
-- Added regression coverage for stale reload-required, stale HA update-in-progress and stale Node-RED update-latch states after durable finalization.
 - Added negative coverage proving unfinished transactions cannot be reconciled as finalized.
-- Added regression coverage for missing-transaction orphan cleanup, including active-update-phase, transaction-present, updater-lock, wrong-package and Home Assistant service-failure refusal cases.
-- Release validation now enforces finalized-state repair and Node-RED-local latch cleanup.
 
 ## v1.5.5 — 2026-10-11
 
@@ -134,9 +202,7 @@
 - Pending update activation now acts as an explicit runtime control gate. The saved master enable state can be restored while the gate remains on, but normal PV/HBC control resumes only after preparation is acknowledged and final activation cleanup is reconciled.
 - Smart Update now derives newly introduced activation entities automatically from the installed/staged `hpvc_config.yaml` inventories. All newly introduced HPVC package entities are checked for existence only; runtime `unknown`/`unavailable` states do not block activation. HPVC template entities use explicit `default_entity_id` values so discovery never guesses from `unique_id`. Quick Reload polls Home Assistant with one states API request per cycle for up to 20 seconds, verifies readiness metadata against the completed update transaction, and restores the persisted pre-update enabled/disabled intent only after readiness succeeds. If readiness is not confirmed, HPVC remains disabled and requests a full Home Assistant restart; the same transaction-bound check runs again after restart. The normal and recovery launchers now embed the same updater implementation, and verified rollback removes stale readiness metadata. No new HA helper is required.
 - External Release heartbeat/lease writes are suppressed while update activation is pending or while their helper entities are unavailable, preventing the missing-entity error flood reported in issue #8.
-- Added release validation and behavioral activation-recovery regression coverage for release/version consistency, strict YAML/Node-RED structure, deterministic template entity IDs, updater/recovery parity, activation interruption/concurrency, uninstall ownership, degraded-inverter policy, desktop Maintenance alignment, Function/embedded Node.js syntax, and Exec shell syntax.
-- Hardened release validation so template ownership discovery is generic across every HPVC template domain and both shipped YAML files are parsed with duplicate-key rejection; future template platforms therefore cannot bypass uninstall parity merely by using a new domain.
-- Fixed the desktop Maintenance layout so **Check for updates**, **Remove HPVC flows**, and **Uninstall HPVC** share one explicit three-column action row with single-row tiles, preventing the manual/uninstall buttons from stretching to double height when the Updates column has additional actions. The release validator now enforces this structure.
+- Fixed the desktop Maintenance layout so **Check for updates**, **Remove HPVC flows**, and **Uninstall HPVC** share one explicit three-column action row with single-row tiles, preventing the manual/uninstall buttons from stretching to double height when the Updates column has additional actions.
 
 ### Issue #9 — shared Node-RED runtime load
 
@@ -167,12 +233,12 @@
 
 ## v1.5.4 — 2026-10-05
 
-v1.5.4 strengthens PV restore verification, per-inverter fault isolation, External Release coordination, telemetry safety, and Smart Update recovery after real-world multi-inverter testing and extensive regression validation.
+v1.5.4 strengthens PV restore verification, per-inverter fault isolation, External Release coordination, telemetry safety, and Smart Update recovery after real-world multi-inverter testing.
 
 ### Control and safety
 
 - Changed normal scheduled control cadence to follow **PV Cooldown**, configurable from **2–60 seconds** in 1-second steps; shipped/Restore Defaults is now **10 seconds**, with a dashboard own-risk warning below 5 seconds.
-- Fixed the remaining cooldown boundary paths so the main control validator, fresh-install initializer and report diagnostics all use the same **2–60 second** range and **10-second** default; CI now exercises 2, 3, 4, 5, 10 and 60 seconds explicitly.
+- Fixed the remaining cooldown boundary paths so the main control validator, fresh-install initializer and report diagnostics all use the same **2–60 second** range and **10-second** default.
 - Separated External Release verification from normal cadence with a 1-second safety scheduler, 25-second proactive verification, strict `<30 s` heartbeat/verified lease evidence, and fail-closed future/clock-rollback handling.
 - Hardened Night Restore pending behavior so normal DPEL/OpenDTU writes pause, queued adapter generations are invalidated, stale dispatch steps are blocked, and ghost bookkeeping is cleaned without pretending already-started physical calls were cancelled.
 - Preserved first-dispatch physical evidence for Hoymiles/OpenDTU and added broader clock-skew/future-telemetry/pending-write guards.
@@ -242,8 +308,7 @@ v1.5.4 strengthens PV restore verification, per-inverter fault isolation, Extern
 
 - Smart Update, flow removal, and full uninstall now reject stale/cached Action/service readback and require the same freshness snapshot contract used by runtime inverter control before destructive maintenance can proceed.
 - Full-uninstall registry cleanup now includes the HPVC source-freshness sensor and the External Release heartbeat/lease helpers while retaining exact ownership matching.
-- Release validation now derives the complete HPVC-owned entity/unique-ID inventory from `hpvc_config.yaml` and requires exact parity with the explicit full-uninstall allowlists, failing on both missing future ownership and stale/extra delete permissions. Runtime uninstall remains explicit and does not use wildcard deletion.
-- Release validation covered control safety, External Release, updater transactions/recovery, YAML/templates, PV allocation, safe-shutdown boundaries, lock ownership, and terminal publication.
+- Full uninstall uses an exact HPVC-owned and approved legacy entity allowlist, without wildcard deletion.
 - Runtime documentation now follows the supported Node-RED/Node.js compatibility matrix; for the declared websocket baseline, Node-RED 4.x requires Node.js 18.2.0 or newer and Node-RED 5.x requires Node.js 22.9.0 or newer.
 
 ### Upgrade notes
@@ -302,7 +367,7 @@ v1.5.3 adds safe maintenance workflows for both future Smart Updates and complet
 - Node-RED cleanup failure no longer blocks HPVC-owned file/data cleanup; remaining tabs are reported as a manual follow-up.
 - Secured the temporary Node-RED ingress/access file with mode `0600` and cleanup on success/failure.
 - Enabled **Global Context Store** on the bundled Home Assistant Node-RED server configuration because HPVC runtime Function nodes depend on it.
-- Fixed embedded Node.js syntax in automatic Node-RED removal.
+- Fixed automatic Node-RED removal.
 - Fixed a Node-RED runtime scope error in **Detect Runtime Transitions and Log Insights** where `currentPriceZone` could be referenced outside its declaration scope.
 - Started the HBC Charge Priority 15-second transition-settle window at the first observed loss of confirmed charging, so it overlaps the exit hold and prevents a brief charging dip from causing an immediate opposite PV correction.
 - Added per-inverter detection for repeated unconfirmed write supersessions; HPVC now warns after three consecutive supersessions instead of allowing a failing lock-bypass write path to remain silent.
@@ -682,18 +747,3 @@ v1.5.3 adds safe maintenance workflows for both future Smart Updates and complet
 ## v1.0.0
 
 - Initial public release.
-
-### Maintenance and persistence audit corrections
-
-Five targeted audit corrections were applied without changing the dashboard layout, cooldown defaults, inverter control policy or HBC Charge Priority behavior:
-
-1. Full uninstall now preserves the Maintenance tab and Inputs tab through file cleanup and completion notification. Its existing detached finalizer removes Inputs and then Maintenance last, and verifies both are absent. A failure is recorded in `/tmp/hpvc-uninstall-final.failed`.
-2. Night Restore active state and entry/recovery timers are now shared using Node-RED `global` context in Inputs, the daily journal, and startup recovery. The saved journal remains the durable source across restarts; global context alone need not be file-backed.
-3. Enphase maintenance safe-shutdown watchers use the HPVC slot's configured Full Limit / Low Limit, never the DPEL Number metadata's command maximum/minimum as the installed production rating. Mismatched auto-managed controller identities and ambiguous legacy Percent slots fail closed.
-4. Smart Update and Recovery Probe validate Maintenance against the selected release tag and recognize existing versioned Maintenance tabs in merge, fingerprint and rollback ownership.
-5. Active price-zone cadence checks and hysteresis memory share a global context key between Engine and Inputs instead of reading separate tab-local flow stores.
-
-The three maintenance watchers retain the verified full-output safety gate. These fixes do not introduce any Eco Charge addon or modify the existing HBC integration. They require no dashboard changes. Regression test: `node scripts/test_codex_audit_fixes.cjs`.
-
-**Verification limit:** automated source and mocked-runtime checks do not replace testing destructive uninstall, cross-version update/rollback and nighttime restart on an isolated Linux Home Assistant/Node-RED installation.
-

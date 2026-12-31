@@ -1,18 +1,21 @@
 [← README](../README.md) · [Installation](01-installation.md) · [Configuration](02-configuration.md) · [How it works](03-how-it-works.md) · [Troubleshooting](04-troubleshooting.md) · [Inverter compatibility](05-inverter-compatibility.md)
 
-## Troubleshooting
+# Troubleshooting
+
+If a provider switch cannot verify a fresh drain/restore witness, HPVC leaves its master toggle off. Check Node-RED, previous release/override state and current sensor availability, then select Disabled and retry. A queued exceptional PV increase cancelled because its lease, demand or source data changed is reconciled on the next evaluation; do not bypass the guard by editing flows. Smart Update refuses same or older releases. Uninstall may display a failure notification if renamed helper ownership cannot be proven or registry/state cleanup is incomplete.
 
 ### Contents
 
-- [Start here](#start-here)
-- [Installation and configuration](#installation-and-configuration)
-- [PV control and inverter behavior](#pv-limiting-and-restore)
-- [HBC and Charge Priority](#hbc-and-charge-priority)
-- [Dashboard, accuracy and reports](#dashboard-and-graphs)
-- [Node-RED and advanced diagnostics](#node-red-and-advanced-diagnostics)
-- [Smart Update](#smart-update-troubleshooting)
-- [Manual upgrade / Node-RED flow removal](#manual-upgrade--node-red-flow-removal)
-- [Uninstall and reinstall](#uninstall-troubleshooting)
+- [First checks](#first-checks)
+- [PV limiting and inverters](#pv-limiting-and-inverters)
+- [Battery coordination](#battery-coordination)
+- [EV coordination](#ev-coordination)
+- [Dashboard, accuracy and reports](#dashboard-accuracy-and-reports)
+- [Maintenance and uninstall](#maintenance-and-uninstall)
+- [Advanced diagnostics](#advanced-diagnostics)
+- [After installation or upgrade](#after-installation-or-upgrade)
+
+## First checks
 
 ### Start here
 
@@ -21,6 +24,16 @@
 3. Check **Decision evaluation** and **Status since**.
 4. Check **Today’s Insights** for transitions, write warnings, or override faults.
 5. Generate a fresh report before changing settings.
+
+If HPVC is OFF after an input fault, **Cancel automatic resume** retains manual OFF and requests verified restoration. An unavailable inverter remains pending until verified. Normal fault-driven OFF without cancellation retains its safety pause.
+
+#### Cancel automatic resume while Node-RED is unavailable
+
+The **Cancel automatic resume** tile is an independent Home Assistant safety override. Pressing it calls `script.hpvc_nr_recovery_cancel_button` from the HA automation `hpvc_cancel_auto_resume_button_safety` and immediately clears both `input_boolean.hpvc_auto_resume_pending` and `input_boolean.hpvc_runtime_ready_session`. It does not need Node-RED.
+
+To test: arrange an automatic-recovery reservation with HPVC OFF, stop Node-RED, press **Cancel automatic resume**, and check both booleans remain OFF. Restart Node-RED and restore inputs; HPVC must remain OFF until you explicitly enable it. Do not test by intentionally defeating electrical/inverter safety controls.
+
+If the button does nothing, check whether the package was reloaded after updating `home assistant/hpvc_config.yaml`, and whether the HA automation is enabled.
 
 ### Installation and configuration
 
@@ -40,25 +53,6 @@ HPVC requires `Export Start < Target Export < Import Restore` and `Import Restor
 
 Check the exact entity IDs configured for grid power, prices, PV power, inverter limits, and optional HBC entities. Empty or invalid IDs are intentionally treated as configuration errors.
 
-### Negative all-in-price override problems
-
-At a valid all-in price `<= 0`, HPVC always applies PV-minimum protection. Forced HBC charging occurs only when **Enable HBC** and **Force charge at negative price** are both on and the native HBC strategy/charge-goal entities exist. Exit, or disabling either permission, restores the saved charge goal first and then the saved strategy.
-
-If entry or restoration does not complete, check that both HBC entities are available, their required or saved options still exist, `/config/hpvc-data/` is writable, and `runtime-history.json` is valid. After five minutes in an unconfirmed phase, the fault helper and persistent notification identify the stuck phase.
-
-For `recovery_unknown_previous`:
-
-1. Select the intended HBC strategy and charge goal manually.
-2. Confirm neither entity still shows the forced values.
-3. Turn off `input_boolean.hpvc_negative_override_fault`.
-4. Wait for the next HPVC evaluation.
-
-Do not edit `runtime-history.json` manually unless this supported recovery path cannot run.
-
-If the negative-price override journal is lost or fails schema validation while HBC is still left at the forced `Charge` / `batteries are full` values, HPVC cannot safely reconstruct the previous strategy or charge goal. In that case it enters `recovery_unknown_previous`, keeps the fault active, and requires the manual recovery steps above before normal control can resume. This is especially important if the all-in price is already positive when the journal problem is discovered: HPVC will not guess the missing pre-override values.
-
-If the journal filesystem write fails (for example because the filesystem is full or read-only), HPVC clears the active-write guard and leaves the latest state eligible for the normal 60-second persistence retry. A single failed file write therefore does not permanently stall later journal saves.
-
 ### HPVC turned itself off after a sensor outage
 
 This is expected. If a required configuration or live control input becomes invalid while HPVC is running, the safety automation switches off the master toggle. HPVC resumes automatically only after all required inputs have been healthy for 5 continuous seconds and only when the shutdown was automatic. A manually disabled HPVC remains off.
@@ -67,13 +61,7 @@ This is expected. If a required configuration or live control input becomes inva
 
 **Today’s Insights** records the entity ID and validation reason. Identical faults are de-duplicated. During active Night Restore, expected nighttime loss of PV-power and inverter-limit telemetry is not treated as a daytime fault.
 
-### One inverter is unavailable
-
-- After an inverter recovers, a yellow **Inverter rebalance** Insight is expected when HPVC redistributes the current total PV target proportionally across the available inverters. No manual reset is required. Coarse-step adapters are accepted within the larger of the configured deadband or roughly half their command step.
-
-During normal daytime control, HPVC isolates an unavailable inverter and continues controlling healthy inverters. If all configured inverter paths are unavailable, it pauses. The unreachable inverter may still produce, so HPVC cannot guarantee the export target during the outage. Release acknowledgement and destructive maintenance still require all configured inverters to be verified.
-
-During active Night Restore, expected nighttime loss of PV-power and inverter-limit telemetry is tolerated while grid and price safety inputs remain monitored.
+## PV limiting and inverters
 
 ### PV limiting and restore
 
@@ -108,19 +96,27 @@ Import Restore can raise inverter limits even when measured PV is below Min PV f
 
 #### External PV release waits on one inverter
 
-In v1.5.4, healthy inverters may continue restoring to full while a previous command remains unconfirmed on another inverter. External Release stays strict for the first **90 seconds**. If the request remains continuously active and one or more configured inverter readbacks are still genuinely unavailable after 90 seconds, HPVC can acknowledge a **degraded release** only when every reachable inverter is independently confirmed at full. A reachable inverter that is still below full continues to block release. The runtime reason and **Today’s Insights** identify the unavailable inverter(s) and the total PV capacity that could not be confirmed.
+Healthy inverters may continue restoring to full while a previous command remains unconfirmed on another inverter. External Release stays strict for the first **90 seconds**. If the request remains continuously active and one or more configured inverter readbacks are still genuinely unavailable after 90 seconds, HPVC can acknowledge a **degraded release** only when every reachable inverter is independently confirmed at full. A reachable inverter that is still below full continues to block release. The runtime reason and **Today’s Insights** identify the unavailable inverter(s) and the total PV capacity that could not be confirmed.
 
 #### One inverter becomes unavailable
 
-In v1.5.4, a single temporarily unavailable inverter no longer pauses normal control for the rest of the plant. HPVC marks that inverter **Unavailable**, excludes it from active allocation, and continues controlling the remaining healthy inverter(s). If all configured inverter control/readback paths are unavailable, PV control pauses safely.
+A single temporarily unavailable inverter no longer pauses normal control for the rest of the plant. HPVC marks that inverter **Unavailable**, excludes it from active allocation, and continues controlling the remaining healthy inverter(s). If all configured inverter control/readback paths are unavailable, PV control pauses safely.
 
-In v1.5.5 and later, entity-path existence is checked even during Night Restore. A mistyped/non-existent Solar entity or a configuration where no inverter control/readback path exists now opens the configuration/input warning instead of being hidden by the Night Restore telemetry exemption. An existing inverter entity that is merely unavailable/sleeping at night remains tolerated.
+Entity-path existence is checked even during Night Restore. A mistyped/non-existent Solar entity or a configuration where no inverter control/readback path exists now opens the configuration/input warning instead of being hidden by the Night Restore telemetry exemption. An existing inverter entity that is merely unavailable/sleeping at night remains tolerated.
 
 When communication returns, HPVC marks the inverter **Recovered** and automatically reconciles it with the current target on the next safe control cycle. Today’s Insights records the unavailable/recovery transition; no extra dashboard card or Home Assistant helper is required.
 
 #### Inverter targets look wrong
 
 Check the effective controller count, slot/entity assignment, Full power, Minimum power, current limit, requested target, and Difference from target in the report. For auto-detected Enphase or OpenDTU/Hoymiles controllers, also inspect `sensor.hpvc_effective_inverter_runtime`. A total increase must never reduce an individual inverter, and a total decrease must never raise one.
+
+### One inverter is unavailable
+
+- After an inverter recovers, a yellow **Inverter rebalance** Insight is expected when HPVC redistributes the current total PV target proportionally across the available inverters. No manual reset is required. Coarse-step adapters are accepted within the larger of the configured deadband or roughly half their command step.
+
+During normal daytime control, HPVC isolates an unavailable inverter and continues controlling healthy inverters. If all configured inverter paths are unavailable, it pauses. The unreachable inverter may still produce, so HPVC cannot guarantee the export target during the outage. Release acknowledgement and destructive maintenance still require all configured inverters to be verified.
+
+During active Night Restore, expected nighttime loss of PV-power and inverter-limit telemetry is tolerated while grid and price safety inputs remain monitored.
 
 ### OpenDTU / Hoymiles is not auto-detected
 
@@ -136,7 +132,7 @@ OpenDTU absolute-limit MQTT/HA readback can lag the applied inverter command. HP
 
 ### Enphase DPEL is detected but HPVC does not write a limit
 
-Confirm the Enphase Envoy Installer integration exposes all three entities for the same Envoy: `switch.envoy_*_dpel_enabled`, `number.envoy_*_dpel_limit`, and `select.envoy_*_dpel_mode`. HPVC intentionally refuses the Watt write while DPEL is off or the mode is `Export`; it first requests `on` + `Production` and waits for those states to be observed. If the mode never becomes `Production`, inspect the Enphase integration/Envoy rather than forcing an HPVC write. Version **0.10.2+** is recommended because 0.10.2 includes a DPEL-limit entity fix.
+Confirm the Enphase Envoy Installer integration exposes all three entities for the same Envoy: `switch.envoy_*_dpel_enabled`, `number.envoy_*_dpel_limit`, and `select.envoy_*_dpel_mode`. HPVC intentionally refuses the Watt write while DPEL is off or the mode is `Export`; it **does not** request `on` or `Production`. An authorized installer/operator must check the export restriction and deliberately set the appropriate mode only when permitted. If the mode never becomes `Production`, inspect the Enphase integration/Envoy rather than forcing an HPVC write. Version **0.10.2+** is recommended because 0.10.2 includes a DPEL-limit entity fix.
 
 For renamed Enphase entities, check `sensor.hpvc_enphase_registry` and allow the next 60-second refresh. The Node-RED connection needs access to `config/entity_registry/list` and `fire_event`. An unavailable registry retains its previous mapping; suffix-only discovery cannot identify arbitrary renames. Duplicate DPEL roles on a device are rejected. Check the per-slot HPVC Control switch if a discovered controller receives no commands.
 
@@ -160,17 +156,38 @@ Battery SOC is reduced to whole-percentage changes for the stable-input hash, wh
 
 During confirmed Night Restore, the steady nighttime state may now be skipped. This is expected. If valid PV rises above the Night Restore recovery threshold, or a recovery timer has already started, the limiter is bypassed so recovery is checked on the normal timer cadence.
 
-#### `settingsTrigger` ReferenceError
+### Action/service writes again soon after Node-RED restart
 
-If a support report shows `ReferenceError: Cannot access 'settingsTrigger' before initialization` from `Read HPVC Core Configuration`, update to v1.4.2 or later. The settings-trigger flag is now declared before its first use so the scheduled control loop can complete normally.
+After Node-RED loses its runtime command cache, an Action/service inverter performs one synchronization write on the next normal/full evaluation. Startup synchronization itself is not treated as an ordinary PV target change and therefore does not start the normal PV cooldown. If grid/PV conditions then require a different target on the following cycle, a second write can occur sooner than the configured cooldown. This is intentional so startup synchronization cannot block a newly required control response. A real readback entity is recommended when the integration provides one.
 
-### Charge Priority repeatedly releases and limits PV
+#### Price zone appears to enter/leave at exactly the threshold
 
-If Charge Priority releases PV but the batteries do not absorb the additional power, grid export can return and HPVC can reduce PV again. A brief loss of confirmed charging first starts the bounded transition-settle window while the exit hold remains active, avoiding an immediate opposite PV correction during that transient. If the batteries still cannot absorb the released PV, persistent export can fall back to normal limiting and a later evaluation may retry the release while HBC still requests charging and usable headroom remains. 
+Insight transitions use the remembered hysteresis state only when the current market/threshold values are valid. A transition into the limiting zone requires the market price to be at or below the limiting threshold; a transition out requires the price to be above the restore threshold. This prevents false `left`/`entered` alternation at values such as `0.0000` or `-0.0`.
 
-This can still look like a limit/release cycle at roughly the cooldown/forced-evaluation cadence. Check the HBC executing sub-strategy, measured battery charge power, SOC/cutoff state, telemetry freshness, and the Charge Priority response/settle diagnostics. HPVC intentionally does not add a long exponential backoff because that could delay charging after the battery/plant becomes able to absorb power again.
+## Battery coordination
+
+### Negative all-in-price override problems
+
+At a valid all-in price `<= 0`, HPVC always applies PV-minimum protection. Forced HBC charging occurs only when **Enable Batteries** and **Force charge at negative price** are both on and the native HBC strategy/charge-goal entities exist. Original HBC restores the goal before the strategy on exit or permission loss. HBC+ uses a renewable 30-minute strategy hold. HPVC restores a charge goal only after dispatch, successful service completion and readback establish ownership. If the goal is unavailable or the first restore fails, HPVC requests release of its hold separately. Pending recovery still blocks provider handover, update and uninstall. For an orphan hold, confirm the charge goal and check that the live strategy matches the arbiter’s winning hold or base before acknowledging the fault. A matching native Charge strategy is valid.
+
+If entry or restoration does not complete, check that both HBC entities are available, their required or saved options still exist, `/config/hpvc-data/` is writable, and `runtime-history.json` is valid. After five minutes in an unconfirmed phase, the fault helper and persistent notification identify the stuck phase.
+
+For `recovery_unknown_previous`:
+
+1. Select the intended HBC strategy and charge goal manually.
+2. Confirm neither entity still shows the forced values.
+3. Turn off `input_boolean.hpvc_negative_override_fault`.
+4. Wait for the next HPVC evaluation.
+
+Do not edit `runtime-history.json` manually unless this supported recovery path cannot run.
+
+If the negative-price override journal is lost or fails schema validation while HBC is still left at the forced `Charge` / `batteries are full` values, HPVC cannot safely reconstruct the previous strategy or charge goal. In that case it enters `recovery_unknown_previous`, keeps the fault active, and requires the manual recovery steps above before normal control can resume. This is especially important if the all-in price is already positive when the journal problem is discovered: HPVC will not guess the missing pre-override values.
+
+If the journal filesystem write fails (for example because the filesystem is full or read-only), HPVC clears the active-write guard and leaves the latest state eligible for the normal 60-second persistence retry. A single failed file write therefore does not permanently stall later journal saves.
 
 ### HBC and Charge Priority
+
+Use the shared **HBC / HBC+** selection. Check [HBC / HBC+ configuration](02-configuration.md#hbc--hbc-integration) for runtime readiness and strategy protections. Only one HBC-family controller may be active.
 
 #### Battery should be charging but PV is limited
 
@@ -182,7 +199,7 @@ Check for every configured battery:
 - `input_number.house_battery_count` matches the installation;
 - RS485 control is enabled;
 - HBC is executing `Charge` or `Charge PV`;
-- **Enable HBC** is on.
+- **Enable Batteries** is on.
 
 One healthy battery with usable headroom is enough to continue Charge Priority. Full, stale, unavailable, maximum-power, or taper-saturated batteries are excluded independently.
 
@@ -194,7 +211,7 @@ Negative all-in-price mode is separate: PV is held at minimum, and forced HBC ch
 
 #### HBC strategy changes unexpectedly
 
-During normal operation HPVC does not select HBC strategies. The exception is the optional negative-price override, which may temporarily force `Charge` when both HBC permissions are enabled and later restore the saved strategy. If **Enable HBC** is off, negative-price operation is PV-only.
+For original HBC, HPVC normally leaves the strategy unchanged. The exception is the optional negative-price override, which may temporarily force `Charge` when both HBC permissions are enabled and later restore the saved strategy. If **Enable Batteries** is off, negative-price operation is PV-only.
 
 If the strategy changed outside this case, check HBC itself, other automations, and the report timeline.
 
@@ -202,35 +219,133 @@ If the strategy changed outside this case, check HBC itself, other automations, 
 
 This can be correct. Charge Priority is **Off** when HPVC intervention is not needed, such as outside the PV-limiting zone, during negative-price override, or when no battery has eligible headroom. Use the report's Charge Priority reason and per-battery eligibility table for the exact cause.
 
+### Charge Priority repeatedly releases and limits PV
+
+If Charge Priority releases PV but the batteries do not absorb the additional power, grid export can return and HPVC can reduce PV again. A brief loss of confirmed charging first starts the bounded transition-settle window while the exit hold remains active, avoiding an immediate opposite PV correction during that transient. If the batteries still cannot absorb the released PV, persistent export can fall back to normal limiting and a later evaluation may retry the release while HBC still requests charging and usable headroom remains. 
+
+This can still look like a limit/release cycle at roughly the cooldown/forced-evaluation cadence. Check the HBC executing sub-strategy, measured battery charge power, SOC/cutoff state, telemetry freshness, and the Charge Priority response/settle diagnostics. HPVC intentionally does not add a long exponential backoff because that could delay charging after the battery/plant becomes able to absorb power again.
+
+<a name="v200--universal--manual-batteries"></a>
+### Universal / Manual battery troubleshooting
+
+If the manual battery setup is not ready, verify every configured entity ID, power units (W/kW), SOC units (%), charging polarity, target and maximum power. Do not map the same power or SOC entity twice. Unknown/stale power or SOC prevents extra release; check actual sensor reporting frequency. Automatic detection will not release PV from idle: use a verified charging strategy entity if the controller exposes its demand before charging starts. A conflicting or unverified HBC/OmniBattery controller prevents manual coordination. Normal PV control remains independent; use the existing handover alert to diagnose a paused switch.
+
+#### Enable Batteries switches off
+
+- Check Optional Battery Setup for Disabled, invalid configuration, stale native telemetry, conflicting ownership or HBC runtime not ready.
+- An invalid direct ON attempt is refused after about one second, turns the switch OFF and displays the warning. Disabled background enforcement waits two seconds.
+- During HA restart/reload, allow up to 120 seconds for the source to initialize. A temporary readiness gap within that window preserves an earlier ON preference. Persistent invalidity switches it OFF; re-enable manually after the source is ready.
+- EV ECO is independent. See [battery setup](02-configuration.md#battery-configuration).
+
+<a name="omnibattery-telemetry-or-ev-release-v200"></a>
+### OmniBattery telemetry or EV release
+
+If the main dashboard does not show the provider’s live status, verify Enable Batteries and the battery integration selection. A native value marked Unavailable means its registry snapshot or role data cannot be verified; do not treat it as zero. For native EV ECO open Advanced configuration to check the minimum and maximum PV-release watts.
+
+If the report shows **Battery controller ownership** or **EV controller ownership** conflict, inspect all supported manager states, including installed-but-inactive controllers. Set a single intended active manager, verify HBC master mode or native fleet/charger authority, turn competing EVCC loadpoints off or place HESC in monitor/shadow mode, then confirm the live report has recovered. Do not force the HPVC helpers to bypass an unresolved conflict.
+
+Check that Enable Batteries is on for active battery PV release, and check the selected providers, native control status, registered entity IDs, timestamp freshness and EV min/max watts. A charger must be online, plugged in, fault-free, controlled by OmniBattery and in an eligible solar mode. If native curtailment is required or its configured decision is uncertain, exceptional release is withheld. Check for duplicate or renamed sources and use the optional entity map. Do not bypass safety by forcing helpers; normal PV regulation can continue without an exceptional release. For switching back to HBC, first disable HPVC and verify safe restoration/override recovery. See [configuration](02-configuration.md#omnibattery-21-setup).
+
+#### Native voltage taper is active or unavailable
+
+When HPVC displays Native voltage taper Active or Unavailable, it withholds additional battery PV release and discovery, not ordinary PV regulation. Verify OmniBattery’s integration status normal_balance_protection attributes for all automatically managed batteries. Inactive is shown only from verified data; explicitly disabled taper is shown separately. Do not treat aggregate demand as per-battery spare capacity. Native taper and BMS protections remain owned by OmniBattery.
+
+#### Battery telemetry freshness
+
+See [Battery telemetry freshness](03-how-it-works.md#battery-telemetry-freshness). Do not use cached device values as proof of communication; verify the sensor reports and the actual battery connection.
+
+## EV coordination
+
+### EV ECO and source switching
+
+**Battery PV Release:** The Control States and history label **Battery PV Release** refers to the existing `binary_sensor.hpvc_charge_priority_active` entity. If **Battery PV Release** and **EV ECO PV Release** are both On, verify the selected solar priority and actual selected battery/EV telemetry; the indicators are not mutually exclusive. The rename does not change inverter or battery control.
+
+| Symptom | Checks |
+|---|---|
+| Manual configured, but EV ECO is off | This is normal when Master Control **Enable EV ECO** is OFF; selecting Manual doesn't enable it. |
+| EV ECO says setup needed | Verify charger ECO mode entity, actual W/kW power sensor, and chosen connected/charging status mappings. `unknown` or `unavailable` is not valid charging evidence. |
+| EVCC source selected but no EV release | Confirm source readiness, selected EV1/EV2 loadpoint, current EVCC mode, vehicle connection, API freshness and Master Control. EVCC manages charging current itself. |
+| EV source switch refused or reverts | No manual OFF is normally needed; wait for the bounded automatic handover. If it fails, EV ECO stays OFF and a notification explains the failure; verify destination sources and prior mappings before retrying. |
+| HESC request remains active | Verify HESC Full-PV request/ACK/readback and whether HESC has withdrawn its request. The full-output handshake can delay normal partial re-curtailment. |
+| Battery First seems ignored | Check the selected battery provider’s measured charge power, demand/strategy, SOC, freshness and Solar priority. HBC / HBC+ uses Charge/Charge PV; OmniBattery and Manual use their own verified demand. Battery First does **not** require Enable Batteries ON, but cannot force an already-charging EV to reduce current. |
+| EV first does not start a session | HPVC releases eligible PV, not EV start commands. Check charger minimum current/phase and controller settings. Manual discovery can briefly export without starting charging. |
+| No EV ECO PV Release at zero/negative all-in price | Expected: EV-driven full-PV release is vetoed at **all-in import price <= €0/kWh**. |
+
+For supported mappings and operating rules, see [Configuration](02-configuration.md#ev-eco-setup-and-solar-priority) and [How it works](03-how-it-works.md#ev-eco-pv-priority-coordinator).
+
+<a name="v200--ev-control-pro-compatibility"></a>
+### EV-Control Pro compatibility
+
+The source selector should show **EV-Control Pro (HESC)** once. If a separate HESC option remains, install the current `hpvc_config.yaml` and restart Home Assistant. If an old HESC selection becomes Disabled during upgrade, reselect EV-Control Pro (HESC) and enable EV ECO after verifying readiness. Keep existing HESC entity IDs.
+
+#### EV-Control Pro release checks
+
+Check the [mode settings](01-installation.md#ev-control-pro-release-modes) first. For **Full PV release**, inspect the request, lease, inverter limit readbacks and acknowledgement. For **Adaptive**, no full-output acknowledgement is expected. If Adaptive stays blocked, check the following.
+
+- **Installer limit.** When native charger bounds or a planning sensor are present, verify the installer maximum for each charger. HPVC expects a value from 6 to 32 A and matching charger entities. Missing, invalid or mismatched installer data blocks release. Restore the sensor or correct its mapping before retrying.
+- **Connection and solar mode.** Compare each controlled car’s HESC diagnostics with its underlying connection and solar-mode entities. A disagreement in either direction blocks release. Check the mappings and wait for fresh, consistent readings, including actual charging power.
+- **Two cars.** Only one connected ECO car can qualify. If both qualify or the other controlled car draws more than 100 W, HPVC withholds extra PV output.
+- **Manual fallback.** Verify any displayed fallback against the charger. HESC 5.1.0 cannot reliably associate different start thresholds with cars that can swap chargers. Enter those thresholds manually when prompted. Legacy setups without native bounds or planning sensors can use manual limits.
+
+### OmniBattery EV ECO and Battery PV Release
+
+- After HBC uninstall, the setup alert now distinguishes active HBC, unresolved helper ownership, and selected OmniBattery telemetry. Registry-only restored/unavailable HBC leftovers are ignored after fresh HA evidence; if helpers still appear loaded or unverified, ensure the old package and flows are removed and reload/restart HA. HPVC cannot verify deletion of foreign Node-RED tabs and does not delete HBC entities.
+
+- If solar charging waits during PV limiting, check the configured EV minimum watts, actual solar capacity, native Solar mode and measured budget. HPVC's native discovery ramps within the normal cooldown; OmniBattery must independently confirm sustained surplus. A bounded no-progress/confirmation timeout returns to normal limiting and retries after recovery.
+- A native current, phase or import constraint is tracked only while solar charging is verified with positive measured power and a positive native target. Faults and missing telemetry are not treated as demand.
+- A native charger-only configuration is valid with the battery integration Disabled (or a separate HBC fleet selected). A stale or disconnected battery is not evidence that no batteries exist. Check current registry ownership before switching controllers.
+- Active native taper with zero actual charging cannot reserve phantom PV demand under Battery First; actual charging and uncertain evidence remain protected. HPVC never changes native taper or charger settings.
+
+## Dashboard, accuracy and reports
+
 ### Dashboard and graphs
 
 #### Inverter status or control row missing
 
-For every visible PV slot, the existing controller fields show the active values directly. Auto-detected Enphase/OpenDTU controllers have their Control method, Limit entity and unit mirrored into those fields while their runtime source remains explicitly auto-detected. Enphase Max/Min power remain manual and are not mirrored from DPEL metadata. For auto-detected controllers, Control method, Limit entity and Limit unit are intentionally read-only. For Enphase, Max power and Min power are always editable/manual. For OpenDTU/Hoymiles, Max power is read-only only when HPVC has a trusted detected maximum; otherwise enter the required rated power there. Min power remains editable. Manual Number controllers remain editable. A counted but unfilled manual slot shows amber **Inverter status: Not configured** and hides the HPVC Control row. Slots outside the effective count remain hidden. **Detected but incomplete** means a manual controller reference is present but needs configuration correction, such as a missing number/readback entity, invalid power range or malformed Action/service JSON. Auto-detected controllers preserve the detected brand as **Hoymiles detected but incomplete** or **Enphase detected but incomplete**. Internally these still use the runtime status `Incomplete`. **Unavailable** means the configured controller exists but its live state is unavailable; its control permission remains editable. For auto-detected controllers, the green `Detected` state is shown with the detected integration brand as **Hoymiles detected** or **Enphase detected**. A green status does not bypass runtime safety checks.
+Check the effective controller count and **Inverter status** in Settings:
 
-After installing this dashboard revision, reload Home Assistant templates using the normal package update/reload procedure. The existing runtime sensor needs its new `controller_ui_json` attribute before the control rows can appear. JSON-string and native-list attributes are both supported. No new status helper should be created.
+- **Not configured:** fill the counted manual slot.
+- **Detected but incomplete:** correct the missing entity, power range or invalid Action/service fields.
+- **Unavailable:** restore the live entity; the saved HPVC Control permission is retained.
+- For automatic detection, Limit entity, unit and method are read-only. Enphase Max/Min are manual; OpenDTU Max is editable when no trusted API/cache rating is available.
 
-Permission Insights appear only for observed changes while Insights is enabled. Initial observation, unchanged timer cycles and discovery/replacement do not create toggle-change messages.
-
-Use the generated support report first. **Executive summary**, **Decision evaluation**, **Sensor health**, **Inverters**, and **Today’s Insights** usually identify the blocking condition quickly.
+After package/dashboard replacement, reload HA templates and verify `sensor.hpvc_effective_inverter_runtime` contains `controller_ui_json`. Check [inverter setup](02-configuration.md#inverter-status-and-permission). No new status helper is required. Generate a report and inspect Executive Summary, Decision Evaluation, Sensor Health and Inverters.
 
 #### Insights card is empty
 
 Confirm that `input_text.hpvc_insight_1` through `input_text.hpvc_insight_10` exist, deploy the supplied flow, and wait for the next evaluation. The current-day journal is restored from `hpvc-data/runtime-history.json` when the supported Home Assistant configuration mount is writable.
 
+#### EV Insights across integrations
+
+EVCC, EV-Control Pro (HESC), OmniBattery and Universal / Manual use selected-provider observations for the same debounced charging, stopped, solar-idle, explicitly reported waiting/finish/error and telemetry recovery events. An actual charger fault or finished session is not inferred from zero watts. Where a provider exposes only connection, mode and power, HPVC shows solar mode idle or charging stopped, not a guessed finished or waiting status. Provider changes and missing startup baselines do not create charging transitions; telemetry loss/recovery must persist for 60 seconds after a verified baseline. Dashboard and HTML/TXT use the same provider filter and blue EV / yellow PV / red warning colors. HESC full-PV ACK events only appear in Full PV release mode. Untagged historical EV events that cannot be attributed are hidden, not deleted; the full journal and system ownership history remain intact.
+
+#### Canonical Insights classification
+
+See [Canonical Insights classification](03-how-it-works.md#canonical-insights-classification) for colours and severity. For missing provider events, verify the selection and fresh telemetry; inactive-provider entries are hidden, not deleted.
+
+#### Insight episode and identity
+
+See [Insight episode and identity](03-how-it-works.md#insight-episode-and-identity) for event merging, write recovery and provider identity.
+
+#### Insight retention and severity
+
+See [Insight retention and severity](03-how-it-works.md#insight-retention-and-severity) for fault episodes, severity, startup baselines and journal retention.
+
 #### Live Inputs does not show inverter 6–10
 
 Rows follow the effective runtime slot map. Manual slots come from `input_number.hpvc_inverter_count`; complete auto-detected Enphase DPEL and OpenDTU/Hoymiles controllers can reuse empty Number slots or extend the displayed rows up to the shared ten-controller maximum. If expected rows are missing, check `sensor.hpvc_effective_inverter_runtime` and its `runtime_json` attribute, then verify the relevant limit/readback entity is numeric.
 
-#### Price Zones in older or custom dashboards
+<a name="price-zones-in-older-or-custom-dashboards"></a>
+#### Price graphs and dashboard compatibility
 
-The packaged dashboard includes the **HBC Price Intervals** graph with theme-aware grid and tooltip styling. It is shown only when onboarding is complete, HBC control is enabled, and `binary_sensor.hpvc_hbc_available` confirms HBC is available.
-
-To have Smart Update manage the dashboard automatically, switch to the file-backed dashboard installation described in [`01-installation.md`](01-installation.md): place `hpvc_dashboard.yaml` in the Home Assistant configuration root, next to `configuration.yaml` (normally `/config/hpvc_dashboard.yaml`), and register it once under `lovelace:`.
+- **Power Flow toggles:** use ApexCharts Card 3.0.0+ and reload the dashboard. Header numbers are the latest plotted five-minute kW averages, not instantaneous power; import/export remain separate signed controls.
+- **Battery price interval graph missing:** verify Enable Batteries, the selected source and its live availability. HBC / HBC+ uses its native price graph; OmniBattery uses its registered daily-operation timeline. Check the date, timezone and populated dynamic price data, including `series.price_per_kwh`.
+- **Tomorrow missing:** OmniBattery shows only published valid prices; action colours require matching non-stale native projections. Missing intervals are not zero and are not replaced with HBC data. See [dashboard monitoring](03-how-it-works.md#dashboard-monitoring-and-price-intervals).
+- **Older or custom dashboard:** install the matched dashboard, or follow [file-backed dashboard setup](01-installation.md#step-2--install-and-register-the-hpvc-dashboard) for Smart Update support.
 
 #### Mobile report navigation buttons appear only after refresh
 
-Use the current v1.6.2 report flow and generate a new report after deployment. Older already-published HTML files do not contain the updated mobile navigation script.
+Use the current v2.0.0 report flow and generate a new report after deployment. Older already-published HTML files do not contain the updated mobile navigation script.
 
 ### Accuracy diagnostics
 
@@ -284,63 +399,27 @@ The report shows the recorded action. It does not infer Reduce PV or Increase PV
 
 Both formats use the same report model. HTML groups consecutive identical Insight runs, while TXT keeps every raw Insight event as a separate row. Other field values and diagnostics should match.
 
+#### Battery report shows the wrong provider
+
+If a report shows an old provider’s diagnostics, verify the Battery integration selection and refresh the report after a completed runtime cycle. The selected provider’s battery section and individual sensor health should match the dashboard; a Disabled selection omits the battery section. Native unavailable data is not zero, and a fresh aggregate battery reading is not a verified AC meter. Ownership conflicts can still name an unselected competing controller. OmniBattery EV can remain independently selected.
+
+#### EV Monitoring & Status
+
+See [EV Monitoring & Status](03-how-it-works.md#ev-monitoring--status) for conditional fields, status semantics and HTML/TXT parity.
+
 #### Report tile remains on Generating after a deploy
 
 Startup cleanup clears stale generation state and abandoned temporary files while leaving an already-published valid report intact.
 
-### Node-RED and advanced diagnostics
+#### Report-ready timeout and retry verification
 
-#### The flow imports as five tabs
+The Reports tab uses `input_boolean.hpvc_report_ready.last_changed` for the 60-second timeout. When the value remains ON after the deadline, the existing `script.hpvc_nr_report_ready_timeout` is requested no more frequently than every 15 seconds until Home Assistant reports OFF. A Node-RED redeploy does not restart the original 60-second clock.
 
-This is expected. Import the complete `hpvc_flow.json`; **Inputs, Engine, Outputs, Reports, and Maintenance** are all managed parts of HPVC and are designed to work together.
+To verify on a test installation: generate a report; after the ready flag turns ON, temporarily interrupt the Home Assistant service connection near the timeout (without changing the flag); restore connectivity; confirm the retry eventually turns the flag OFF and the Generate report control returns. Also toggle the flag OFF during a test and confirm retries cease. Normal report-view behavior should be tested separately.
 
-#### No Write warning Insight appears
+**Integration checks still required:** a backed-up test installation must verify Smart Update, rollback, safe inverter restoration, uninstall entity-registry cleanup, and EV/HESC recovery. Static checks cannot certify these operations, and maintenance operations should not be exercised against an uncontrolled live inverter system.
 
-The plant write/settle lock is bounded by `max(120 seconds, 4 × cooldown)`; with the default 10-second cooldown it still releases after 120 seconds so HPVC can retry. Verification continues separately. An unresolved inverter write episode reaches the extended failure warning after `max(120 seconds, 12 × cooldown)`; with the default cooldown this is also 120 seconds. Retry writes do not reset that per-inverter episode, so a dead inverter can still reach the final warning. HPVC also warns after three consecutive unconfirmed supersessions for the same inverter.
-
-#### Advanced diagnostic data is invalid or truncated
-
-`input_text.hpvc_last_targets_json` is limited to 255 characters. When necessary, HPVC stores a smaller valid diagnostic object instead of truncating JSON mid-field.
-
-#### Report shows a runtime data notice
-
-Live grid, PV, and price values are captured when the report is generated, while decision and taper diagnostics describe the latest completed HPVC evaluation. A notice means those runtime diagnostics are old, mismatched in time, or not yet available; it does not change control behavior.
-
-#### Repeated or truncated Battery telemetry Insights
-
-The flow records a Battery telemetry warning when a battery becomes unusable and a recovery after 60 seconds of healthy telemetry. Truncated `input_text.hpvc_insight_*` values are startup fallback data only; older duplicate rows disappear at the next local-midnight reset.
-
-For deeper telemetry, cutoff, persistence, attribution, and report semantics, see [How it works](03-how-it-works.md).
-
-### Node-RED latency or heap growth
-
-v1.4.1 removes the two full Home Assistant state-table deep clones present in v1.4.0 and no longer transports the complete HA state map in `msg.hpvc`. If Node-RED latency or memory growth is still observed, first test the current v1.6.2 build unchanged for several hours so the remaining behavior can be isolated from the confirmed v1.4.0 allocation problem.
-
-The runtime stores bounded diagnostics in the Node-RED global context key `homePvControlPerformanceDiagnostics`. It contains the latest cycle total, maximum and rolling average evaluation time, expanded per-stage timings for cooldown gates, battery-capacity learning, HBC charge priority, final-target calculation, transition logging, inverter service-call preparation and Insights/diagnostics, and—when the Function sandbox permits it—a memory sample no more than once per minute. No per-cycle timing or heap history is retained by this diagnostic.
-
-If heap sampling reports unavailable, this only means `process.memoryUsage()` is not exposed to Function nodes in that Node-RED environment; HPVC control continues normally. The HTML and TXT support reports include the current timing and heap diagnostics, so attach a fresh support report when investigating issue #2. Also include the Node-RED version, Home Assistant version, approximate entity count, and whether memory returns after garbage collection or continues establishing a higher baseline.
-
-### Excessive Home Assistant action calls
-
-v1.4.3 deduplicates HPVC-owned status, reason, Insights, targets JSON and accuracy-diagnostics publishing and periodically forces a full dashboard refresh every five minutes. The support report Performance Diagnostics section now includes rate-limiter full/skip counters and the latest limiter reason. On large Home Assistant installations, individual Home Assistant Node-RED action/current-state nodes may still be expensive depending on the installed websocket palette; HPVC reduces how often its dashboard-only actions are invoked but cannot change the palette's internal state-cache implementation.
-
-#### Percent target differs slightly from calculated Watts
-
-This is expected when the writable percentage entity has a coarse `step`. HPVC uses the nearest representable percentage for normal targets. At the configured minimum it rounds upward when necessary, so the effective command never falls below the configured minimum Watt limit.
-
-#### Action/service adapter does not control the inverter
-
-Check that the action is written as `domain.service`, the fixed-data field contains valid JSON, and the value field matches the integration's service schema. If the inverter requires an enable switch, mode selection, trigger button, or heartbeat, put those calls in the per-inverter pre/post action arrays. Configure a numeric readback entity when available so HPVC can verify the applied limit. The readback must use the same unit as the configured Limit unit. 
-
-If an action/service call itself fails, HPVC clears that inverter's cached command and retries on a later eligible cycle; check the persistent notification and Node-RED/Home Assistant logs for the rejected payload. Pre/main/post calls execute sequentially and stop on the first failed Home Assistant action, but HPVC does not insert built-in delays. Use a Home Assistant script when timed waits are required. The advanced JSON helper fields are limited to 255 characters.
-
-### Action/service writes again soon after Node-RED restart
-
-After Node-RED loses its runtime command cache, an Action/service inverter performs one synchronization write on the next normal/full evaluation. Startup synchronization itself is not treated as an ordinary PV target change and therefore does not start the normal PV cooldown. If grid/PV conditions then require a different target on the following cycle, a second write can occur sooner than the configured cooldown. This is intentional so startup synchronization cannot block a newly required control response. A real readback entity is recommended when the integration provides one.
-
-#### Price zone appears to enter/leave at exactly the threshold
-
-From v1.5.2, Insight transitions use the remembered hysteresis state only when the current market/threshold values are valid. A transition into the limiting zone requires the market price to be at or below the limiting threshold; a transition out requires the price to be above the restore threshold. This prevents false `left`/`entered` alternation at values such as `0.0000` or `-0.0`.
+## Maintenance and uninstall
 
 ### Smart Update troubleshooting
 
@@ -357,7 +436,7 @@ If Maintenance starts while an inverter is asleep during Night Restore, HPVC can
 
 For Night Restore Maintenance proof, Action/service inverters require a valid fresh numeric readback. Command-cache and startup-full assumptions are never accepted as full-output verification. Number-entity inverters may use their live numeric limit state.
 
-A Night Restore Maintenance confirmation is invalidated immediately if any independently verifiable configured inverter is later observed below its full-limit tolerance, even when another inverter is offline. A new confirmation is created only after every configured inverter is independently confirmed full again. The proof is also bound to the complete effective Action/service adapter configuration, including payload/target/value-field and pre/post actions.
+See [Maintenance inverter warning](01-installation.md#maintenance-inverter-warning) for the detailed behavior.
 
 #### Pre-install recovery keeps retrying
 
@@ -407,23 +486,25 @@ This mechanism is automatic for future HPVC-owned helpers and template entities 
 
 #### Update activation pending remains after the update already completed
 
-Update to v1.6.2 or later. v1.5.5 could leave the runtime gate stuck if the durable update transaction had already finalized but Home Assistant restored `input_boolean.hpvc_update_reload_required` / `input_boolean.hpvc_update_in_progress` stale, or Node-RED retained its local update latch. v1.6.2 detects that mismatch and reruns the idempotent finalizer, verifies both HA update booleans are Off, restores the saved HPVC enabled/disabled intent, and clears the local Node-RED update state. Do not delete recovery metadata or force-enable HPVC while a genuine incomplete transaction is still present.
+Do not delete update latches or recovery files to force HPVC ON. A finalized durable transaction is reconciled by the updater's idempotent finalization path. Verify the transaction, readiness state and installed package, and allow periodic recovery.
 
-If the update helpers are still stale but `transaction.json` is missing, v1.6.2 also has a conservative orphan-recovery path. It clears the stale update helpers only when no local update/destructive phase is active, no updater/reclaim/fresh activation lock is present, and the managed `/config/packages/hpvc_config.yaml` independently verifies as v1.6.2. The in-progress helper is cleared first and the runtime activation gate last, then both are verified. If any of those safety checks fail, HPVC leaves the gate in place.
-
-If v1.6.2 still remains pending after those checks, preserve `/config/hpvc-data/update-recovery/` and inspect `transaction.json`, `reload-readiness.json` and any update/activation lock before manual cleanup.
+If `transaction.json` is absent, HPVC can reconcile stale update helpers only when its running Maintenance tab, managed package and live HA installed version match, no local/destructive phase or uncertain lock is active, and both gate states are valid. If recovery is refused, preserve `/config/hpvc-data/update-recovery/`, the HA and Node-RED logs, and the support report. See [Smart Update recovery and rollback](01-installation.md#smart-update-recovery-and-rollback). Do not manually clear the gate until safe recovery and ownership have been verified.
 
 ### Manual upgrade / Node-RED flow removal
 
+**Upgrading from v1.6.2?** Do not use the old automatic removal, Smart Update or Full uninstall. Follow the [manual upgrade procedure](01-installation.md#manual-upgrade).
+
 #### Manual upgrade: remove and reinstall the HPVC Node-RED flows
 
-Use **Settings → Maintenance → Manual upgrade → Remove HPVC flows** when the HPVC tabs need to be rebuilt but you want to keep the Home Assistant package, helpers/entities, dashboard and saved HPVC data. The action first runs the same safe PV/HBC shutdown verification used by Smart Update/Full uninstall, then removes only the five managed HPVC tabs, including **HPVC Maintenance v1.6.2**. Re-import the complete current `node-red/hpvc_flow.json` before enabling HPVC again.
+On v2.0.0 or later with patched maintenance helpers, use **Settings → Maintenance → Manual upgrade → Remove HPVC flows** when the HPVC tabs need to be rebuilt but you want to keep the Home Assistant package, helpers/entities, dashboard and saved HPVC data. The action first runs the same safe PV/HBC shutdown verification used by Smart Update/Full uninstall, then removes only the five managed HPVC tabs, including **HPVC Maintenance v2.0.0**. Re-import the complete current `node-red/hpvc_flow.json` before enabling HPVC again.
 
 After successful removal through the Manual upgrade action, Maintenance shows **Node-RED flows: Removed**. Once the supplied flow is re-imported and starts, it changes to **Ready**. If the HPVC flows were removed manually or the flow state cannot be confirmed, the dashboard shows **Not detected**. If automatic removal fails or leaves an inconsistent state, it shows **Needs attention**.
 
 If a configured inverter is unavailable/unverifiable or cannot be confirmed at full limit, the Manual upgrade flow-removal action stops before removing any tab. Restore connectivity/readback and retry. If automatic tab removal itself fails, the persistent notification identifies the failure; no HPVC Home Assistant configuration or saved data is deleted by this Manual upgrade action.
 
 ### Uninstall troubleshooting
+
+These automatic uninstall recovery instructions apply to v2.0.0 and later patched builds. Do not use the old automatic uninstaller on v1.6.2 or earlier unpatched builds. See [the upgrade warning](01-installation.md#manual-upgrade).
 
 #### Automatic uninstall fails
 
@@ -433,6 +514,15 @@ Read the persistent notification first. The failure message includes the failing
 - If registry cleanup already removed the button, restart Home Assistant so the helper is recreated, then retry cleanup.
 - Do not manually delete inverter configuration before retrying a safe-shutdown failure; HPVC needs that information to decide whether a restore is required.
 - A safe-shutdown timeout leaves destructive cleanup unstarted so inverter configuration is not erased.
+
+<a name="verified-uninstall-lifecycle-v200"></a>
+#### Verified uninstall lifecycle
+
+See [Verified uninstall lifecycle](01-installation.md#verified-uninstall-lifecycle) for finalizer, retry and completion requirements. Check the failure notification and finalizer log before reinstalling.
+
+#### Release deployment and full uninstall
+
+Back up before deploying. If Deploy stalls, inspect the Node-RED add-on log and verify the five Home Assistant event listeners use version 3 with the specified `eventType` filter. Do not deploy duplicated HPVC tabs. During uninstall, restart Home Assistant Core only when instructed; leave Node-RED running. If ownership or final verification fails, inspect `/tmp/hpvc-uninstall-final.log` and `/tmp/hpvc-uninstall-final.failed`; do not reinstall until remaining entities and tabs are checked. Never manually delete external integration entities.
 
 #### Uninstall waits for PV restore
 
@@ -445,9 +535,9 @@ This can be normal while an inverter command or verification is still active.
 
 #### WebSocket error: request requires a `type`
 
-Current v1.6.2 rebuilds a clean `config/entity_registry/list` WebSocket payload immediately before the entity-registry API node and uses the live-proven per-entity removal payload for `config/entity_registry/remove`.
+HPVC rebuilds a clean `config/entity_registry/list` WebSocket payload immediately before the entity-registry API node and uses the established per-entity removal payload for `config/entity_registry/remove`.
 
-If this error appears with a modified/older flow, re-import the complete current v1.6.2 flow rather than rewriting the registry API node manually.
+If this error appears with a modified/older flow, re-import the complete current v2.0.0 flow rather than rewriting the registry API node manually.
 
 #### Node-RED Global Context Store is disabled
 
@@ -464,18 +554,20 @@ Automatic cleanup tries:
 3. Supervisor ingress;
 4. manual follow-up if none of those paths can remove the tabs.
 
-A Node-RED cleanup failure does not block deletion of HPVC-owned files/data. If the completion notification requests manual follow-up, remove only the remaining HPVC tabs and then restart Home Assistant.
+If removal of Engine, Outputs or Reports cannot be verified, package deletion stops. After package deletion, the finalizer verifies removal of Inputs and Maintenance before requesting a Core restart. Check the failure notification and log before continuing.
+
+See [Full uninstall](01-installation.md#full-uninstall) for the detailed behavior.
 
 #### Reinstall restores old settings
 
-Current v1.6.2 full uninstall resets the complete HPVC helper set to fresh-install defaults and waits 15 seconds for RestoreEntity persistence before entity-registry removal.
+full uninstall resets HPVC helpers to fresh-install defaults and waits 15 seconds for RestoreEntity persistence before entity-registry removal.
 
 If an older or interrupted uninstall left stale values:
 
-1. install/deploy the current complete v1.6.2 package;
+1. install/deploy the current complete v2.0.0 package;
 2. run **Uninstall HPVC** again and let it complete;
 3. restart Home Assistant after the final Maintenance tab disappears;
-4. reinstall v1.6.2.
+4. reinstall the matched v2.0.0 package.
 
 A normal update intentionally preserves helper values; only the full uninstall performs the clean-reset sequence.
 
@@ -491,7 +583,7 @@ HPVC checks communication freshness as well as numeric state. Power/inverter obs
 
 #### Disable remains pending after an inverter disappears
 
-v1.6.2 retains the original per-inverter restore obligations. Restore the missing inverter's numeric feedback and confirm its applied full-output limit; a healthy/full second inverter cannot prove that the missing one restored. Action/service adapters without independent readback remain unverified. If you intentionally replaced an obligated adapter, check the old physical device before re-enabling and starting a new disable attempt with the new configuration.
+HPVC retains the original per-inverter restore obligations. Restore the missing inverter's numeric feedback and confirm its applied full-output limit; a healthy/full second inverter cannot prove that the missing one restored. Action/service adapters without independent readback remain unverified. If you intentionally replaced an obligated adapter, check the old physical device before re-enabling and starting a new disable attempt with the new configuration.
 
 #### Inverter dispatch recovery required
 
@@ -499,17 +591,19 @@ This status means retained dispatcher state cannot be tied to a live call in the
 
 1. Keep HPVC master control **off**. Inspect Home Assistant scripts, integration jobs and the Node-RED Action node. Stop and independently verify completion/cancellation of every outstanding HPVC inverter action. Check every configured inverter's actual applied limit through independent live readback; do not trust the HPVC command cache. If you cannot establish this, leave the dispatcher held.
 2. Only after those checks, use Node-RED's global context sidebar to remove **only** `homePvControlAdapterScheduler` from the configured context store. Do not reset dispatch/generation counters, the runtime journal, ownership metadata or update-recovery files.
-3. Deploy the complete corrected v1.6.2 flow and allow a fresh evaluation with master control still off. Confirm that any required full-limit restoration finishes and that fresh per-inverter readback proves completion before enabling control or retrying maintenance.
+3. Deploy the complete current v2.0.0 flow and allow a fresh evaluation with master control still off. Confirm that any required full-limit restoration finishes and that fresh per-inverter readback proves completion before enabling control or retrying maintenance.
 
 A full restart with volatile context cannot retain evidence of HA work that survives Node-RED. Perform the same independent action and limit checks before resuming after an interrupted call. Test your context provider and adapter completion behavior in staging; service acknowledgement is not hardware confirmation.
 
 #### An adapter sequence is waiting for a service call
 
-The v1.6.2 dispatcher waits for the current Home Assistant call's success/error callback before issuing another inverter call. This prevents an old delayed main action from overwriting a newer restore. Inspect the Action node and integration for the unresolved service. Do not add an overlapping bypass or assume an elapsed timeout cancels a command already accepted by the integration. 
+The dispatcher waits for the current Home Assistant call's success/error callback before issuing another inverter call. This prevents an old delayed main action from overwriting a newer restore. Inspect the Action node and integration for the unresolved service. Do not add an overlapping bypass or assume an elapsed timeout cancels a command already accepted by the integration. 
 
-Identical restore requests reuse the live sequence, so the normal control timer does not restart a slow pre-action. Smart Update, uninstall and flow removal wait for this work even if a verification timer expires or an older Night Restore proof exists. After a warm partial deployment, the current call must still drain before fresh work proceeds. If the live lease cannot be established after a restart or replacement, follow the recovery procedure below.
+Identical restore requests reuse the live sequence, so the normal control timer does not restart a slow pre-action. Smart Update, uninstall and flow removal wait for this work even if a verification timer expires or an older Night Restore proof exists. After a warm partial deployment, the current call must still drain before fresh work proceeds. If the live lease cannot be established after a restart or replacement, follow [Inverter dispatch recovery required](#inverter-dispatch-recovery-required).
 
-#### Maintenance audit correction checks
+#### Additional maintenance recovery checks
+
+<a name="maintenance-audit-correction-checks"></a>
 
 - **Enphase maintenance refuses full-output confirmation:** verify the detected controller identity and the HPVC slot's configured Full Limit / Low Limit. DPEL `attributes.max` can be a sentinel-sized command ceiling and is not the installation rating. A legacy Percent-controlled DPEL slot with a 0–100-style Full Limit must be reconfigured with the real Watt rating before automatic maintenance.
 - **Night Restore lost after restart:** verify the daily journal can be written/read; live state, journal and startup restoration now share global context. Test with PV asleep as well as at dawn.
@@ -522,7 +616,15 @@ Only for an inverter **removed from the active HPVC configuration** which cannot
 
 This action **does not verify or restore physical inverter power**; the operator is responsible for isolating/removing the equipment or correcting the limit outside HPVC. The original identity, reason, timestamp and explicit unverified status are recorded in the persistent runtime journal. Wait for the journal to finish saving before restarting Node-RED. Reconciliation is scoped to the original restore obligation; remaining obligations still block Smart Update, flow removal and uninstall. This is not a generic maintenance safety bypass.
 
-### HPVC Node-RED runtime health (v1.6.2 hotfix)
+## Advanced diagnostics
+
+<details>
+<summary>Advanced Node-RED and diagnostic troubleshooting</summary>
+
+### Node-RED and advanced diagnostics
+
+<a name="hpvc-node-red-runtime-health-v162-hotfix"></a>
+#### HPVC Node-RED runtime health
 
 The Maintenance health card now reads `sensor.hpvc_node_red_runtime_health` rather than trusting the persisted `input_text.hpvc_node_red_flows_status` flag. Each of the five HPVC tabs sends an independent heartbeat to a Home Assistant input_number every 10 seconds. Home Assistant computes the result itself, including after all Node-RED tabs are manually deleted:
 
@@ -534,4 +636,69 @@ The Maintenance health card now reads `sensor.hpvc_node_red_runtime_health` rath
 
 After removing tabs, allow up to approximately 30 seconds (plus dashboard refresh) for health to change. `Ready` proves recent per-tab execution, **not** a full Node-RED flow-inventory or control-operation audit. The old status helper remains available for the existing uninstall workflow but is no longer authoritative for the health panel. HA templates refresh when the heartbeat entities change and at least once per minute; no Node-RED code is needed to mark itself Missing. During a first upgrade, Home Assistant must reload the updated `hpvc_config.yaml` to register the five new heartbeat helpers and template sensor. Do not use an `unknown` health reading as evidence that flows are installed.
 
-[← README](../README.md) · [Installation](01-installation.md) · [Configuration](02-configuration.md) · [How it works](03-how-it-works.md) · [Troubleshooting](04-troubleshooting.md) · [Inverter compatibility](05-inverter-compatibility.md)
+#### The flow imports as five tabs
+
+This is expected. Import the complete `hpvc_flow.json`; **Inputs, Engine, Outputs, Reports, and Maintenance** are all managed parts of HPVC and are designed to work together.
+
+#### Deployment event listener compatibility
+
+If startup or reload reconciliation does not run, verify the installed Home Assistant websocket palette version, deploy the complete matching HPVC flow and inspect Node-RED logs. Avoid editing individual event listeners.
+
+#### No Write warning Insight appears
+
+The plant write/settle lock is bounded by `max(120 seconds, 4 × cooldown)`; with the default 10-second cooldown it still releases after 120 seconds so HPVC can retry. Verification continues separately. An unresolved inverter write episode reaches the extended failure warning after `max(120 seconds, 12 × cooldown)`; with the default cooldown this is also 120 seconds. Retry writes do not reset that per-inverter episode, so a dead inverter can still reach the final warning. HPVC also warns after three consecutive unconfirmed supersessions for the same inverter.
+
+#### Advanced diagnostic data is invalid or truncated
+
+`input_text.hpvc_last_targets_json` is limited to 255 characters. When necessary, HPVC stores a smaller valid diagnostic object instead of truncating JSON mid-field.
+
+#### Report shows a runtime data notice
+
+Live grid, PV, and price values are captured when the report is generated, while decision and taper diagnostics describe the latest completed HPVC evaluation. A notice means those runtime diagnostics are old, mismatched in time, or not yet available; it does not change control behavior.
+
+#### Repeated or truncated Battery telemetry Insights
+
+For OmniBattery, purple charging restrictions and taper transitions describe normal native operation, not a controller fault. Red native telemetry, non-response, unknown curtailment or missing taper diagnostics indicate missing or faulty evidence. Recovery is recorded only after 60 seconds of continuous valid observations. A healthy startup does not generate a recovery event; missing SOC cutoffs or an incomplete automatic-battery roster suppress fleet-full and capacity events rather than assuming limits. The same provider-scoped events and colors are used in both the dashboard and HTML report (TXT uses text severity/category).
+
+The flow records a Battery telemetry warning when a battery becomes unusable and a recovery after 60 seconds of healthy telemetry. Truncated `input_text.hpvc_insight_*` values are startup fallback data only; older duplicate rows disappear at the next local-midnight reset.
+
+For deeper telemetry, cutoff, persistence, attribution, and report semantics, see [How it works](03-how-it-works.md).
+
+### Node-RED latency or heap growth
+
+If Node-RED becomes slow or memory continues to grow, confirm all five tabs match the installed HPVC version, then collect a fresh support report while the problem is present.
+
+The runtime stores bounded diagnostics in the Node-RED global context key `homePvControlPerformanceDiagnostics`. It contains the latest cycle total, maximum and rolling average evaluation time, expanded per-stage timings for cooldown gates, battery-capacity learning, HBC charge priority, final-target calculation, transition logging, inverter service-call preparation and Insights/diagnostics, and—when the Function sandbox permits it—a memory sample no more than once per minute. No per-cycle timing or heap history is retained by this diagnostic.
+
+If heap sampling reports unavailable, this only means `process.memoryUsage()` is not exposed to Function nodes in that Node-RED environment; HPVC control continues normally. The HTML and TXT support reports include the current timing and heap diagnostics, so attach a fresh support report when reporting a performance problem. Also include the Node-RED version, Home Assistant version, approximate entity count, and whether memory returns after garbage collection or continues establishing a higher baseline.
+
+### Excessive Home Assistant action calls
+
+HPVC deduplicates HPVC-owned status, reason, Insights, targets JSON and accuracy-diagnostics publishing and periodically forces a full dashboard refresh every five minutes. The support report Performance Diagnostics section now includes rate-limiter full/skip counters and the latest limiter reason. On large Home Assistant installations, individual Home Assistant Node-RED action/current-state nodes may still be expensive depending on the installed websocket palette; HPVC reduces how often its dashboard-only actions are invoked but cannot change the palette's internal state-cache implementation.
+
+#### Percent target differs slightly from calculated Watts
+
+This is expected when the writable percentage entity has a coarse `step`. HPVC uses the nearest representable percentage for normal targets. At the configured minimum it rounds upward when necessary, so the effective command never falls below the configured minimum Watt limit.
+
+#### Action/service adapter does not control the inverter
+
+Check that the action is written as `domain.service`, the fixed-data field contains valid JSON, and the value field matches the integration's service schema. If the inverter requires an enable switch, mode selection, trigger button, or heartbeat, put those calls in the per-inverter pre/post action arrays. Configure a numeric readback entity when available so HPVC can verify the applied limit. The readback must use the same unit as the configured Limit unit. 
+
+If an action/service call itself fails, HPVC clears that inverter's cached command and retries on a later eligible cycle; check the persistent notification and Node-RED/Home Assistant logs for the rejected payload. Pre/main/post calls execute sequentially and stop on the first failed Home Assistant action, but HPVC does not insert built-in delays. Use a Home Assistant script when timed waits are required. The advanced JSON helper fields are limited to 255 characters.
+
+</details>
+
+## After installation or upgrade
+
+### On-device verification checklist
+
+After installation or an upgrade, check the following during normal, safe operation:
+
+1. All five HPVC Node-RED tabs are deployed, the package and dashboard versions match, and required inputs and inverter controllers are ready.
+2. Inverter limits and independent readback agree with the requested control action; no unresolved restoration remains.
+3. Only the selected battery and EV sources receive HPVC coordination. Their setup messages, live status and Master Control switches reflect the intended configuration.
+4. Changing providers pauses coordination and resumes it only after successful handover; a failed handover stays off.
+5. If Insights is enabled, generate a fresh report and verify that the dashboard and report show the selected provider and relevant current-day activity.
+6. After maintenance, verify operation and restored settings before re-enabling control.
+
+Do not deliberately cause faults or run uninstall just to verify a live installation. If something fails, leave affected control safely disabled, keep the backup and collect a support report and Home Assistant/Node-RED logs.
