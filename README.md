@@ -37,8 +37,6 @@ See [Inverter compatibility](docs/05-inverter-compatibility.md) and [Configurati
   <img src="assets/screenshots/dashboard_main.png" alt="Home PV Control dashboard" width="70%">
 </p>
 
-Explicit manual OFF and the Cancel automatic resume button record a Home Assistant restore request. HPVC can then restore verified inverter limits even while unrelated required grid, price or PV sensors are unavailable; pending automatic resume and Smart Update still gate that path.
-
 ## Contents
 
 - [Main features](#main-features)
