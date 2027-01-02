@@ -7,8 +7,8 @@ This patch improves compatibility with EVCC, EV-Control Pro, HBC+, OmniBattery a
 - **HBC+** uses a recent heartbeat to verify unchanged health reports and explains when its strategy arbiter is initializing.
 - **OmniBattery** checks current telemetry before accepting steady idle or charger indicators.
 - **Manual batteries and EV-Control Pro Adaptive** can confirm unchanged zero power from recent supporting readings.
-- **Smart Update** verifies the installed version during activation recovery.
 - Smart Update, rollback, flow removal and uninstall recognize renamed HPVC tabs when their original tab and function IDs are intact.
+- **Smart Update** verifies the installed version during activation recovery.
 
 ## Upgrading
 

@@ -335,7 +335,7 @@ Both optional setup cards use blue for intentionally unconfigured selections or 
 
 See [Insights](03-how-it-works.md#canonical-insights-classification) for provider-scoped events and recovery rules.
 
-Both source selectors place Disabled first, then alphabetically ordered providers. Enable Batteries preserves its restored preference across temporary startup/reload readiness gaps. A direct invalid ON attempt is rejected after a one-second recheck, resets the switch and displays a five-second warning. Disabled background enforcement waits two seconds; invalid readiness persisting for 120 seconds turns coordination off. Re-enable manually after resolving persistent faults. Normal taper, price and charge-blocking conditions do not themselves invalidate setup. Details: [switch troubleshooting](04-troubleshooting.md#enable-batteries-switches-off). Existing helper IDs are retained.
+Both source selectors place Disabled first, then alphabetically ordered providers. Enable Batteries preserves its restored preference across temporary startup/reload readiness gaps. A direct invalid ON attempt is rejected after a one-second recheck, resets the switch and displays a five-second warning. Disabled background enforcement waits two seconds; invalid readiness persisting for 120 seconds turns coordination off. For a previously enabled source, see [automatic integration recovery](#automatic-integration-recovery). Normal taper, price and charge-blocking conditions do not themselves invalidate setup. Details: [switch troubleshooting](04-troubleshooting.md#enable-batteries-switches-off). Existing helper IDs are retained.
 
 <a name="universal--manual-batteries-v200"></a>
 #### Universal / Manual batteries
@@ -422,6 +422,18 @@ The all-in import price **at or below €0/kWh** vetoes EV-driven full-PV releas
 
 See [EV ECO operation](03-how-it-works.md#ev-eco-pv-priority-coordinator) and [EV troubleshooting](04-troubleshooting.md#ev-eco-and-source-switching).
 
+#### Automatic integration recovery
+
+HPVC monitors **Enable Batteries** and **Enable EV ECO** independently. It preserves the selected source during an outage, including EV-Control Pro (HESC). An unplugged vehicle, inactive solar charging or a full battery alone does not trigger recovery.
+
+1. If an enabled source loses readiness, HPVC pauses its PV coordination. Its switch stays on for up to two minutes. Turn it off to cancel.
+2. After two continuous minutes without readiness, the switch turns off. Master Control shows **Cancel Batteries recovery** or **Cancel EV ECO recovery**.
+3. HPVC waits for 30 continuous seconds of readiness. After the switch has turned off, Node-RED must also be Ready throughout this period. A new fault restarts the stability check. Solar priority, price limits, charging demand and controller ownership still determine PV release.
+
+**24-hour limit.** The clock starts when HPVC first detects the loss of readiness. It includes the two-minute grace period and the 30-second stability check. Brief reconnects do not extend it. If the check has not finished before the deadline, automatic recovery expires. The affected switch stays off, the selected provider and mappings are retained, and Master Control shows a warning. Verify readiness and enable the switch manually. Battery and EV timers run independently.
+
+Recovery applies only to the same selection. Changing the provider, disabling HPVC or starting an update ends that recovery attempt. A failed manual enable attempt does not create one. A pending recovery with the switch already off is not restored after restarting Home Assistant or reloading scripts. Verify the source and enable it manually when ready.
+
 #### Automatic integration handover
 
 Select a different battery or EV provider directly even if its coordination switch is ON. HPVC pauses that switch, waits up to 120 seconds for fresh runtime proof of old release quiescence, then validates the requested source and ownership with a further bounded wait (EVCC discovery can add time). Existing ordinary inverter minimum/restore logic remains active. A failed, superseded or interrupted handover keeps the affected switch OFF. Disabled cancels the handover and never resumes; if a battery drain cannot be verified, select Disabled and retry only after reviewing the previous manager and Node-RED. If EV setup fails, prior mappings are restored where possible; review readiness and turn EV ECO on manually. Source switching does not start or stop the external battery or charger controller. HPVC settles any existing HPVC-owned HBC override or HESC release acknowledgement before handover.
@@ -437,6 +449,20 @@ HPVC checks battery and EV management independently. Multiple integrations may r
 | EV — HESC | Native enabled/shadow/per-car control as represented by the existing HESC conflict/availability checks. |
 | EV — EVCC | Registered loadpoint modes or configured fresh HTTP mode evidence. Active modes compete; all verified off is inactive. |
 | EV — OmniBattery | Fresh registered native charger controlled status (or matching fresh registry snapshot evidence). More than one controlled native charger is not supported; monitor-only chargers can coexist. Controlled mode Off still retains charger authority. |
+
+**Using Universal / Manual for both sources**
+
+Manual mappings tell HPVC which data to read. They do not stop another integration from controlling the same equipment. Before enabling both switches, confirm the following settings.
+
+| Installed controller | When using manual mappings |
+| --- | --- |
+| HBC / HBC+ | Select Manual control or Marstek control. Full stop alone does not release ownership. |
+| OmniBattery batteries | If the fleet remains configured, choose OmniBattery as the battery source. Manual mode inside OmniBattery can retain ownership. Use Manual in HPVC only after confirming that no OmniBattery fleet remains under control. |
+| EVCC | Set every loadpoint to Off. |
+| EV-Control Pro (HESC) | Disable EV-Control Pro, enable Shadow mode or turn off control of every car. A conflicting HESC controller can switch Manual EV ECO off. |
+| OmniBattery EV | Disable charger control and verify `controlled: false`. Charging mode Off alone is insufficient. Battery control can remain active when OmniBattery is the selected battery source. |
+
+For example, select **OmniBattery** for batteries and **Universal / Manual** for an independently controlled EV charger. An idle device may still have an active controller. If HPVC cannot verify a controller's state, restore its telemetry before retrying. When both sides have competing controllers, HPVC blocks extra PV release for both. Ordinary PV regulation continues to follow the normal safety checks.
 
 After uninstalling HBC, unload its HA package and remove its Node-RED flows. HPVC ignores remaining unavailable registry placeholders only when the current local control helpers and the fresh HA snapshot both confirm they are absent or registry-only. No foreign entity is deleted. Reload/restart Home Assistant if the former package is still loaded. An unavailable helper without the restored marker is not proof of removal. The setup alert and report identify the blocking provider.
 

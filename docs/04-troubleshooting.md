@@ -164,6 +164,12 @@ After Node-RED loses its runtime command cache, an Action/service inverter perfo
 
 Insight transitions use the remembered hysteresis state only when the current market/threshold values are valid. A transition into the limiting zone requires the market price to be at or below the limiting threshold; a transition out requires the price to be above the restore threshold. This prevents false `left`/`entered` alternation at values such as `0.0000` or `-0.0`.
 
+## Controller conflicts and expired recovery
+
+- **Controller conflict** — Check Master Control or the relevant setup card. Follow the guidance for each named controller. Verify [controller ownership](02-configuration.md#controller-ownership-and-coexistence) in the external integrations, including all EVCC loadpoints. HPVC cannot turn off competing controllers for you.
+- **Unverified controller** — Check the connection, mappings and current readings. Missing data does not prove that the controller has stopped.
+- **Recovery expired** — The selected integration did not complete its stability check within 24 hours of the first fault. If you still use it, restore it, check readiness and turn the affected switch on manually. If it was removed, choose Disabled or configure a replacement. No mappings are erased on expiry. See [automatic integration recovery](02-configuration.md#automatic-integration-recovery).
+
 ## Battery coordination
 
 ### Negative all-in-price override problems
@@ -246,7 +252,9 @@ If the manual battery setup is not ready, verify every configured entity ID, pow
 
 - Check Optional Battery Setup for Disabled, invalid configuration, stale native telemetry, conflicting ownership or HBC runtime not ready.
 - An invalid direct ON attempt is refused after about one second, turns the switch OFF and displays the warning. Disabled background enforcement waits two seconds.
-- During HA restart/reload, allow up to 120 seconds for the source to initialize. A temporary readiness gap within that window preserves an earlier ON preference. Persistent invalidity switches it OFF; re-enable manually after the source is ready.
+- If an enabled battery source loses readiness, **Batteries paused** appears in Master Control. After two minutes the switch turns off. A pending recovery restores it after the same provider and Node-RED are ready for 30 continuous seconds.
+- If HBC+ still shows an error, check its health, heartbeat, version and strategy arbiter. For original HBC check Full control and Node-RED readiness. Do not bypass these checks.
+- If there is no pending recovery, verify the source and enable it manually. Changing providers, disabling HPVC or cancelling recovery ends the attempt. Restarting Home Assistant or reloading scripts clears a pending attempt when the switch is already off.
 - EV ECO is independent. See [battery setup](02-configuration.md#battery-configuration).
 
 <a name="omnibattery-telemetry-or-ev-release-v200"></a>
@@ -273,6 +281,12 @@ See [Battery telemetry freshness](03-how-it-works.md#battery-telemetry-freshness
 ## EV coordination
 
 ### EV ECO and source switching
+
+#### EV ECO is paused
+
+Check the selected integration in Optional EV ECO Setup. HESC stays selected if it goes offline. Check its release mode and ownership settings before trying to resume. For EVCC, OmniBattery or manual chargers, check the connection, mode and power readings. A valid disconnected state and zero charging power are normal.
+
+After two minutes offline, **Enable EV ECO** turns off. Leave **Cancel EV ECO recovery** untouched to resume after 30 seconds of stable provider and Node-RED readiness. If you cancelled recovery or changed integration, check the new setup and enable EV ECO manually. See [automatic integration recovery](02-configuration.md#automatic-integration-recovery).
 
 #### EVCC is missing or shows a loadpoint mismatch
 
@@ -369,7 +383,7 @@ Rows follow the effective runtime slot map. Manual slots come from `input_number
 
 #### Mobile report navigation buttons appear only after refresh
 
-Use the current v2.0.1 report flow and generate a new report after deployment. Older already-published HTML files do not contain the updated mobile navigation script.
+Use the current v2.0.2 report flow and generate a new report after deployment. Older already-published HTML files do not contain the updated mobile navigation script.
 
 ### Accuracy diagnostics
 
@@ -490,6 +504,12 @@ The downloaded HPVC flow can declare a newer `node-red-contrib-home-assistant-we
 
 This is intentional. Smart Update overwrites `/config/hpvc_dashboard.yaml` only when that exact managed file existed before the update. A dashboard/view pasted into Home Assistant, or a dashboard stored under another path, must be updated manually from the new release.
 
+#### Quick Reload still shows “Verifying installed version”
+
+On v2.0.1, the automatic release check could run before Node-RED received the latest Home Assistant states. In **Developer Tools → States**, check that `sensor.hpvc_installed_version` matches the release, `sensor.hpvc_node_red_runtime_health` is `Ready`, and both `input_boolean.hpvc_update_in_progress` and `input_boolean.hpvc_update_reload_required` are `off`. If all four checks pass, press **Check for updates** once. Reinstallation is unnecessary for a stale message alone.
+
+From v2.0.2, HPVC waits briefly for matching states before checking GitHub. If **installed v2.0.2 verified** remains visible, the local version check succeeded. Use **Check for updates** to refresh the GitHub status. If either flag stays on, the version differs or HPVC requests a restart, follow the activation recovery instructions below. Do not clear the flags manually.
+
 #### HPVC stays Off after Quick Reload
 
 HPVC resumes automatically only when it was enabled before the update. If it was already Off, Smart Update preserves that state. If it was previously On but remains Off after a successful Quick Reload, check the Maintenance status and Home Assistant logs before enabling it manually.
@@ -561,7 +581,7 @@ This can be normal while an inverter command or verification is still active.
 
 HPVC rebuilds a clean `config/entity_registry/list` WebSocket payload immediately before the entity-registry API node and uses the established per-entity removal payload for `config/entity_registry/remove`.
 
-If this error appears with a modified/older flow, re-import the complete current v2.0.1 flow rather than rewriting the registry API node manually.
+If this error appears with a modified/older flow, re-import the complete current v2.0.2 flow rather than rewriting the registry API node manually.
 
 #### Node-RED Global Context Store is disabled
 
@@ -588,10 +608,10 @@ full uninstall resets HPVC helpers to fresh-install defaults and waits 15 second
 
 If an older or interrupted uninstall left stale values:
 
-1. install/deploy the current complete v2.0.1 package;
+1. install/deploy the current complete v2.0.2 package;
 2. run **Uninstall HPVC** again and let it complete;
 3. restart Home Assistant after the final Maintenance tab disappears;
-4. reinstall the matched v2.0.1 package.
+4. reinstall the matched v2.0.2 package.
 
 A normal update intentionally preserves helper values; only the full uninstall performs the clean-reset sequence.
 
@@ -615,7 +635,7 @@ This status means retained dispatcher state cannot be tied to a live call in the
 
 1. Keep HPVC master control **off**. Inspect Home Assistant scripts, integration jobs and the Node-RED Action node. Stop and independently verify completion/cancellation of every outstanding HPVC inverter action. Check every configured inverter's actual applied limit through independent live readback; do not trust the HPVC command cache. If you cannot establish this, leave the dispatcher held.
 2. Only after those checks, use Node-RED's global context sidebar to remove **only** `homePvControlAdapterScheduler` from the configured context store. Do not reset dispatch/generation counters, the runtime journal, ownership metadata or update-recovery files.
-3. Deploy the complete current v2.0.1 flow and allow a fresh evaluation with master control still off. Confirm that any required full-limit restoration finishes and that fresh per-inverter readback proves completion before enabling control or retrying maintenance.
+3. Deploy the complete current v2.0.2 flow and allow a fresh evaluation with master control still off. Confirm that any required full-limit restoration finishes and that fresh per-inverter readback proves completion before enabling control or retrying maintenance.
 
 A full restart with volatile context cannot retain evidence of HA work that survives Node-RED. Perform the same independent action and limit checks before resuming after an interrupted call. Test your context provider and adapter completion behavior in staging; service acknowledgement is not hardware confirmation.
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.0.2
+
+### Fixed
+
+- Battery and EV recovery now expire independently after 24 hours. An expired switch stays off until manually enabled. Master Control, Insights and reports show the expiry.
+- Controller conflict messages identify competing integrations and explain how to release control. Added guidance for using Universal / Manual for both sources.
+- Battery coordination and EV ECO can recover independently when a previously enabled integration becomes available again. Master Control shows the pause and lets you cancel pending recovery.
+- EV-Control Pro (HESC) stays selected during an outage. Recovery no longer selects EVCC or Universal / Manual as a fallback.
+- Dashboard Insights and HTML and TXT reports include recovery events for the selected integration.
+- Fixed a Quick Reload message that could remain on “Verifying installed version” after a successful Smart Update. HPVC now confirms the installed version locally and waits for Node-RED to receive the updated states before checking GitHub.
+
 ## v2.0.1
 
 ### Fixed
@@ -9,8 +20,8 @@
 - Manual battery automatic detection and EV-Control Pro Adaptive accept unchanged zero power only with current supporting readings.
 - EVCC discovery now includes custom installation names and checks registered loadpoint modes for competing controllers.
 - EV-Control Pro Adaptive PV release now requires an ECO mode match and, when configured, an active solar switch.
-- Smart Update recovery checks the installed package against the maintenance tab version before clearing a pending activation.
 - Smart Update, rollback, flow removal and uninstall recognize renamed HPVC tabs when their original tab and function IDs are intact.
+- Smart Update recovery checks the installed package against the maintenance tab version before clearing a pending activation.
 
 ### Changed
 

@@ -178,6 +178,20 @@ input_boolean:
     icon: mdi:solar-power-variant
     initial: false
 input_text:
+  hpvc_ev_recovery_expired:
+    name: HPVC EV ECO recovery expired
+    max: 64
+  hpvc_ev_controller_notice:
+    name: HPVC EV ECO controller notice
+    max: 255
+    initial: ""
+  hpvc_battery_recovery_expired:
+    name: HPVC Batteries recovery expired
+    max: 64
+  hpvc_battery_controller_notice:
+    name: HPVC Batteries controller notice
+    max: 255
+    initial: ""
   hpvc_manual_battery1_name:
     name: Battery 1 Battery name
     max: 255
@@ -3396,7 +3410,7 @@ template:
     default_entity_id: sensor.hpvc_installed_version
     unique_id: hpvc_installed_version
     icon: mdi:tag
-    state: 2.0.1
+    state: 2.0.2
   - name: HPVC Diag Market/Export Price
     default_entity_id: sensor.hpvc_diag_market_export_price
     unique_id: hpvc_diag_market_export_price
@@ -4995,6 +5009,42 @@ template:
       \ 'unknown' %}\n  {% set ns = namespace(all_off=true) %}\n  {% for car in cars %}\n    {% if states(car) != 'off' %}{% set ns.all_off\
       \ = false %}{% endif %}\n  {% endfor %}\n  {% if e == 'off' or sh == 'on' %}\n    false\n  {% elif e == 'on' and sh == 'off' and\
       \ cars | count > 0\n          and ns.all_off %}\n    false\n  {% else %}\n    true\n  {% endif %}\n{% endif %}"
+  - name: HPVC Batteries Recovery Ready
+    unique_id: hpvc_battery_recovery_ready
+    default_entity_id: binary_sensor.hpvc_battery_recovery_ready
+    state: >-
+      {% set raw=state_attr('sensor.hpvc_charge_priority_state','battery_configuration') or {} %}
+      {% set cfg=raw | from_json(default={}) if raw is string else raw %}
+      {% set sel=states('input_select.hpvc_battery_integration') %}
+      {{ sel in ['HBC','HBC / HBC+','OmniBattery','Universal / Manual'] and
+         states('input_select.hpvc_battery_committed_provider') == sel and
+         cfg is mapping and cfg.get('provider') == sel and cfg.get('status') == 'ready' }}
+  - name: HPVC EV ECO Recovery Ready
+    unique_id: hpvc_ev_recovery_ready
+    default_entity_id: binary_sensor.hpvc_ev_recovery_ready
+    state: >-
+      {% set sel=states('input_select.hpvc_ev_integration') %}
+      {% set source=states('input_select.hpvc_ev_control_source') %}
+      {% set ready=is_state('binary_sensor.hpvc_ev_eco_configuration_ready','on') %}
+      {% set manual=namespace(ok=true) %}
+      {% if sel == 'Universal / Manual' %}
+        {% for p in (['hpvc_ev','hpvc_ev2'] if states('input_number.hpvc_ev_charger_count')|int(1)==2 else ['hpvc_ev']) %}
+          {% set power=states('input_text.' ~ p ~ '_power_entity') | trim | lower %}
+          {% if is_state('input_select.' ~ p ~ '_connection_method','Charging status entity') %}
+            {% set status=states('input_text.' ~ p ~ '_status_entity')|trim|lower %}
+            {% set errors=states('input_text.' ~ p ~ '_status_error')|lower %}
+            {% if status and states(status)|trim|lower in (errors.split(',')|map('trim')|reject('eq','')|list) %}{% set manual.ok=false %}{% endif %}
+          {% endif %}
+          {% if not power.startswith('sensor.') or not is_number(states(power)) or states(power)|float(-1)<0 %}
+            {% set manual.ok=false %}
+          {% endif %}
+        {% endfor %}
+      {% endif %}
+      {{ is_state('input_boolean.hpvc_ev_switch_pending','off') and (
+        (sel=='EVCC' and is_state('binary_sensor.hpvc_evcc_eco_activation_ready','on')) or
+        (sel in ['HESC','EV-Control Pro (HESC)'] and source=='HESC' and is_state('binary_sensor.hpvc_hesc_available','on') and is_state('binary_sensor.hpvc_hesc_release_owner_ready','on')) or
+        (sel=='OmniBattery' and source=='OmniBattery' and ready and is_state('binary_sensor.hpvc_ev_eco_runtime_telemetry_ready','on')) or
+        (sel=='Universal / Manual' and source==sel and is_state('input_select.hpvc_ev1_adapter_owner','Manual') and ready and manual.ok and is_state('binary_sensor.hpvc_hesc_manual_conflict','off'))) }}
   - name: HPVC HBC Available
     default_entity_id: binary_sensor.hpvc_hbc_available
     unique_id: hpvc_hbc_available
@@ -5076,7 +5126,7 @@ template:
     icon: mdi:solar-power-variant
     state: "{% set now_s = as_timestamp(now()) | float(0) %} {% set hb = states('input_number.hpvc_engine_heartbeat_epoch') | float(0)\
       \ %} {% set verified = states('input_number.hpvc_external_release_verified_epoch') | float(0) %} {% set hb_age = now_s - hb %}\
-      \ {% set verified_age = now_s - verified %} {{ is_state('input_boolean.hpvc_external_release_request', 'on') and (states('input_select.hpvc_hesc_pv_release_mode') == 'Full PV release' or states['input_select.hpvc_hesc_pv_release_mode'] is none)\n   and states('input_select.hpvc_ev_integration') in ['HESC','EV-Control Pro (HESC)']\n   and is_state('input_select.hpvc_ev_control_source', 'HESC')\n   and is_state('input_boolean.hpvc_ev_switch_pending',\
+      \ {% set verified_age = now_s - verified %} {{ not is_state('script.hpvc_ev_recovery','on') and is_state('input_boolean.hpvc_external_release_request', 'on') and (states('input_select.hpvc_hesc_pv_release_mode') == 'Full PV release' or states['input_select.hpvc_hesc_pv_release_mode'] is none)\n   and states('input_select.hpvc_ev_integration') in ['HESC','EV-Control Pro (HESC)']\n   and is_state('input_select.hpvc_ev_control_source', 'HESC')\n   and is_state('input_boolean.hpvc_ev_switch_pending',\
       \ 'off')\n   and is_state('binary_sensor.hpvc_hesc_release_owner_ready', 'on')\n   and is_state('input_boolean.hpvc_ev_enabled',\
       \ 'on')\n   and not is_state('binary_sensor.hpvc_negative_price_mode', 'on')\n   and is_state('binary_sensor.hpvc_hesc_available',\
       \ 'on')\n   and is_state('input_text.hpvc_status', 'External PV release active')\n   and is_state('input_boolean.hpvc_enabled',\
@@ -6364,43 +6414,186 @@ script:
           entity_id: input_text.hpvc_ev_switch_feedback
         data:
           value: Interrupted EV switch restored. Review EV settings before enabling EV ECO.
-  hpvc_ev_nr_hesc_disappearance_recovery:
-    alias: HPVC · EV Manager · Recover lost HESC availability
-    mode: restart
+  hpvc_battery_recovery:
+    alias: HPVC · Batteries · Recover selected integration
+    mode: single
+    max_exceeded: silent
     sequence:
-    - delay: 00:00:30
-    - condition: state
-      entity_id: input_boolean.hpvc_ev_switch_pending
-      state: 'off'
-    - condition: state
-      entity_id: input_select.hpvc_ev_control_source
-      state: HESC
+    - variables:
+        started: "{{ as_timestamp(now()) }}"
+        provider: "{{ states('input_select.hpvc_battery_integration') }}"
+        selection_epoch: "{{ as_timestamp(states['input_select.hpvc_battery_integration'].last_changed,0) }}"
+        master_epoch: "{{ as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) }}"
+        on_epoch: "{{ as_timestamp(states['input_boolean.hpvc_control_hbc_strategy'].last_changed,0) }}"
     - condition: template
-      value_template: '{{ states(''input_select.hpvc_ev_integration'') not in [''Disabled'', ''None''] }}'
-    - condition: state
-      entity_id: binary_sensor.hpvc_hesc_available
-      state: 'off'
-    - action: input_boolean.turn_off
-      target:
-        entity_id: input_boolean.hpvc_ev_enabled
-    - condition: state
-      entity_id: input_boolean.hpvc_ev_switch_pending
-      state: 'off'
-    - action: input_select.select_option
-      target:
-        entity_id: input_select.hpvc_ev_control_source
-      data:
-        option: Universal / Manual
-    - action: input_select.select_option
-      target:
-        entity_id: input_select.hpvc_ev_integration
-      data:
-        option: '{% if is_state(''input_select.hpvc_ev1_adapter_owner'',''evcc'') %}EVCC {% else %}Universal / Manual{% endif %}'
-    - action: input_text.set_value
-      target:
-        entity_id: input_text.hpvc_ev_switch_feedback
-      data:
-        value: EV-Control Pro (HESC) unavailable. HPVC EV ECO disabled; previous mappings retained. Verify selection before enabling.
+      value_template: >-
+        {{ provider in ['HBC','HBC / HBC+','OmniBattery','Universal / Manual'] and (states('input_select.hpvc_battery_committed_provider') == provider and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off')) and states('input_select.hpvc_battery_integration') == provider and as_timestamp(states['input_select.hpvc_battery_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_control_hbc_strategy','on') and as_timestamp(states['input_boolean.hpvc_control_hbc_strategy'].last_changed,0) == on_epoch|float(0) and ((as_timestamp(now()) >= started|float(0) + 86400) or not is_state('binary_sensor.hpvc_battery_recovery_ready','on')) }}
+    - repeat:
+        sequence:
+        - wait_template: >-
+            {{ not ((states('input_select.hpvc_battery_committed_provider') == provider and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off')) and states('input_select.hpvc_battery_integration') == provider and as_timestamp(states['input_select.hpvc_battery_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_control_hbc_strategy','on') and as_timestamp(states['input_boolean.hpvc_control_hbc_strategy'].last_changed,0) == on_epoch|float(0)) or is_state('binary_sensor.hpvc_battery_recovery_ready','on') }}
+          timeout:
+            seconds: "{{ [1, [120, (started|float(0) + 86400 - as_timestamp(now()))|round(0,'ceil')|int] | min] | max }}"
+          continue_on_timeout: true
+        - condition: template
+          value_template: >-
+            {{ (states('input_select.hpvc_battery_committed_provider') == provider and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off')) and states('input_select.hpvc_battery_integration') == provider and as_timestamp(states['input_select.hpvc_battery_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_control_hbc_strategy','on') and as_timestamp(states['input_boolean.hpvc_control_hbc_strategy'].last_changed,0) == on_epoch|float(0) }}
+        - if:
+          - condition: template
+            value_template: "{{ is_state('binary_sensor.hpvc_battery_recovery_ready','on') }}"
+          then:
+          - wait_template: >-
+              {{ not ((states('input_select.hpvc_battery_committed_provider') == provider and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off')) and states('input_select.hpvc_battery_integration') == provider and as_timestamp(states['input_select.hpvc_battery_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_control_hbc_strategy','on') and as_timestamp(states['input_boolean.hpvc_control_hbc_strategy'].last_changed,0) == on_epoch|float(0)) or not is_state('binary_sensor.hpvc_battery_recovery_ready','on') }}
+            timeout:
+              seconds: "{{ [1, [30, (started|float(0) + 86400 - as_timestamp(now()))|round(0,'ceil')|int] | min] | max }}"
+            continue_on_timeout: true
+          - if:
+            - condition: template
+              value_template: "{{ not wait.completed and not (as_timestamp(now()) >= started|float(0) + 86400) and is_state('binary_sensor.hpvc_battery_recovery_ready','on') }}"
+            then:
+            - stop: Healthy throughout the stability check
+        until:
+        - condition: template
+          value_template: >-
+            {{ (as_timestamp(now()) >= started|float(0) + 86400) or not ((states('input_select.hpvc_battery_committed_provider') == provider and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off')) and states('input_select.hpvc_battery_integration') == provider and as_timestamp(states['input_select.hpvc_battery_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_control_hbc_strategy','on') and as_timestamp(states['input_boolean.hpvc_control_hbc_strategy'].last_changed,0) == on_epoch|float(0)) or (not is_state('binary_sensor.hpvc_battery_recovery_ready','on') and as_timestamp(now()) - as_timestamp(states['binary_sensor.hpvc_battery_recovery_ready'].last_changed,0) >= 120) }}
+    - if:
+      - condition: template
+        value_template: >-
+          {{ (states('input_select.hpvc_battery_committed_provider') == provider and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off')) and states('input_select.hpvc_battery_integration') == provider and as_timestamp(states['input_select.hpvc_battery_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_control_hbc_strategy','on') and as_timestamp(states['input_boolean.hpvc_control_hbc_strategy'].last_changed,0) == on_epoch|float(0) and ((as_timestamp(now()) >= started|float(0) + 86400) or not is_state('binary_sensor.hpvc_battery_recovery_ready','on')) }}
+      then:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.hpvc_control_hbc_strategy
+      - variables:
+          off_epoch: "{{ as_timestamp(states['input_boolean.hpvc_control_hbc_strategy'].last_changed,0) }}"
+      - repeat:
+          sequence:
+          - wait_template: >-
+              {{ (as_timestamp(now()) >= started|float(0) + 86400) or not ((states('input_select.hpvc_battery_committed_provider') == provider and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off')) and states('input_select.hpvc_battery_integration') == provider and as_timestamp(states['input_select.hpvc_battery_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_control_hbc_strategy','off') and as_timestamp(states['input_boolean.hpvc_control_hbc_strategy'].last_changed,0) == off_epoch|float(0)) or (is_state('binary_sensor.hpvc_battery_recovery_ready','on') and is_state('sensor.hpvc_node_red_runtime_health','Ready')) }}
+            timeout:
+              seconds: "{{ [1, [86400, (started|float(0) + 86400 - as_timestamp(now()))|round(0,'ceil')|int] | min] | max }}"
+            continue_on_timeout: true
+          - condition: template
+            value_template: >-
+              {{ (states('input_select.hpvc_battery_committed_provider') == provider and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off')) and states('input_select.hpvc_battery_integration') == provider and as_timestamp(states['input_select.hpvc_battery_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_control_hbc_strategy','off') and as_timestamp(states['input_boolean.hpvc_control_hbc_strategy'].last_changed,0) == off_epoch|float(0) }}
+          - wait_template: >-
+              {{ (as_timestamp(now()) >= started|float(0) + 86400) or not ((states('input_select.hpvc_battery_committed_provider') == provider and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off')) and states('input_select.hpvc_battery_integration') == provider and as_timestamp(states['input_select.hpvc_battery_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_control_hbc_strategy','off') and as_timestamp(states['input_boolean.hpvc_control_hbc_strategy'].last_changed,0) == off_epoch|float(0)) or not (is_state('binary_sensor.hpvc_battery_recovery_ready','on') and is_state('sensor.hpvc_node_red_runtime_health','Ready')) }}
+            timeout:
+              seconds: "{{ [1, [30, (started|float(0) + 86400 - as_timestamp(now()))|round(0,'ceil')|int] | min] | max }}"
+            continue_on_timeout: true
+          until:
+          - condition: template
+            value_template: >-
+              {{ (as_timestamp(now()) >= started|float(0) + 86400) or not wait.completed or not ((states('input_select.hpvc_battery_committed_provider') == provider and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off')) and states('input_select.hpvc_battery_integration') == provider and as_timestamp(states['input_select.hpvc_battery_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_control_hbc_strategy','off') and as_timestamp(states['input_boolean.hpvc_control_hbc_strategy'].last_changed,0) == off_epoch|float(0)) }}
+      - condition: template
+        value_template: >-
+          {{ (states('input_select.hpvc_battery_committed_provider') == provider and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off')) and states('input_select.hpvc_battery_integration') == provider and as_timestamp(states['input_select.hpvc_battery_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_control_hbc_strategy','off') and as_timestamp(states['input_boolean.hpvc_control_hbc_strategy'].last_changed,0) == off_epoch|float(0) }}
+      - if:
+        - condition: template
+          value_template: "{{ as_timestamp(now()) >= started|float(0) + 86400 }}"
+        then:
+        - action: input_text.set_value
+          target:
+            entity_id: input_text.hpvc_battery_recovery_expired
+          data:
+            value: "{{ provider }}"
+        - stop: Automatic recovery expired after 24 hours
+      - condition: template
+        value_template: >-
+          {{ not (as_timestamp(now()) >= started|float(0) + 86400) and (states('input_select.hpvc_battery_committed_provider') == provider and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off')) and states('input_select.hpvc_battery_integration') == provider and as_timestamp(states['input_select.hpvc_battery_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_control_hbc_strategy','off') and as_timestamp(states['input_boolean.hpvc_control_hbc_strategy'].last_changed,0) == off_epoch|float(0) and is_state('binary_sensor.hpvc_battery_recovery_ready','on') and is_state('sensor.hpvc_node_red_runtime_health','Ready') and as_timestamp(now()) - as_timestamp(states['binary_sensor.hpvc_battery_recovery_ready'].last_changed,0) >= 30 }}
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.hpvc_control_hbc_strategy
+  hpvc_ev_recovery:
+    alias: HPVC · EV ECO · Recover selected integration
+    mode: single
+    max_exceeded: silent
+    sequence:
+    - variables:
+        started: "{{ as_timestamp(now()) }}"
+        provider: "{{ states('input_select.hpvc_ev_integration') }}"
+        selection_epoch: "{{ as_timestamp(states['input_select.hpvc_ev_integration'].last_changed,0) }}"
+        master_epoch: "{{ as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) }}"
+        on_epoch: "{{ as_timestamp(states['input_boolean.hpvc_ev_enabled'].last_changed,0) }}"
+    - condition: template
+      value_template: >-
+        {{ provider in ['EVCC','HESC','EV-Control Pro (HESC)','OmniBattery','Universal / Manual'] and (is_state('input_boolean.hpvc_ev_switch_pending','off') and not (provider=='Universal / Manual' and is_state('binary_sensor.hpvc_hesc_manual_conflict','on')) and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off') and (provider not in ['HESC','EV-Control Pro (HESC)'] or as_timestamp(states['input_select.hpvc_hesc_pv_release_mode'].last_changed,0) <= started|float(0))) and states('input_select.hpvc_ev_integration') == provider and as_timestamp(states['input_select.hpvc_ev_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_ev_enabled','on') and as_timestamp(states['input_boolean.hpvc_ev_enabled'].last_changed,0) == on_epoch|float(0) and ((as_timestamp(now()) >= started|float(0) + 86400) or not is_state('binary_sensor.hpvc_ev_recovery_ready','on')) }}
+    - repeat:
+        sequence:
+        - wait_template: >-
+            {{ not ((is_state('input_boolean.hpvc_ev_switch_pending','off') and not (provider=='Universal / Manual' and is_state('binary_sensor.hpvc_hesc_manual_conflict','on')) and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off') and (provider not in ['HESC','EV-Control Pro (HESC)'] or as_timestamp(states['input_select.hpvc_hesc_pv_release_mode'].last_changed,0) <= started|float(0))) and states('input_select.hpvc_ev_integration') == provider and as_timestamp(states['input_select.hpvc_ev_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_ev_enabled','on') and as_timestamp(states['input_boolean.hpvc_ev_enabled'].last_changed,0) == on_epoch|float(0)) or is_state('binary_sensor.hpvc_ev_recovery_ready','on') }}
+          timeout:
+            seconds: "{{ [1, [120, (started|float(0) + 86400 - as_timestamp(now()))|round(0,'ceil')|int] | min] | max }}"
+          continue_on_timeout: true
+        - condition: template
+          value_template: >-
+            {{ (is_state('input_boolean.hpvc_ev_switch_pending','off') and not (provider=='Universal / Manual' and is_state('binary_sensor.hpvc_hesc_manual_conflict','on')) and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off') and (provider not in ['HESC','EV-Control Pro (HESC)'] or as_timestamp(states['input_select.hpvc_hesc_pv_release_mode'].last_changed,0) <= started|float(0))) and states('input_select.hpvc_ev_integration') == provider and as_timestamp(states['input_select.hpvc_ev_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_ev_enabled','on') and as_timestamp(states['input_boolean.hpvc_ev_enabled'].last_changed,0) == on_epoch|float(0) }}
+        - if:
+          - condition: template
+            value_template: "{{ is_state('binary_sensor.hpvc_ev_recovery_ready','on') }}"
+          then:
+          - wait_template: >-
+              {{ not ((is_state('input_boolean.hpvc_ev_switch_pending','off') and not (provider=='Universal / Manual' and is_state('binary_sensor.hpvc_hesc_manual_conflict','on')) and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off') and (provider not in ['HESC','EV-Control Pro (HESC)'] or as_timestamp(states['input_select.hpvc_hesc_pv_release_mode'].last_changed,0) <= started|float(0))) and states('input_select.hpvc_ev_integration') == provider and as_timestamp(states['input_select.hpvc_ev_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_ev_enabled','on') and as_timestamp(states['input_boolean.hpvc_ev_enabled'].last_changed,0) == on_epoch|float(0)) or not is_state('binary_sensor.hpvc_ev_recovery_ready','on') }}
+            timeout:
+              seconds: "{{ [1, [30, (started|float(0) + 86400 - as_timestamp(now()))|round(0,'ceil')|int] | min] | max }}"
+            continue_on_timeout: true
+          - if:
+            - condition: template
+              value_template: "{{ not wait.completed and not (as_timestamp(now()) >= started|float(0) + 86400) and is_state('binary_sensor.hpvc_ev_recovery_ready','on') }}"
+            then:
+            - stop: Healthy throughout the stability check
+        until:
+        - condition: template
+          value_template: >-
+            {{ (as_timestamp(now()) >= started|float(0) + 86400) or not ((is_state('input_boolean.hpvc_ev_switch_pending','off') and not (provider=='Universal / Manual' and is_state('binary_sensor.hpvc_hesc_manual_conflict','on')) and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off') and (provider not in ['HESC','EV-Control Pro (HESC)'] or as_timestamp(states['input_select.hpvc_hesc_pv_release_mode'].last_changed,0) <= started|float(0))) and states('input_select.hpvc_ev_integration') == provider and as_timestamp(states['input_select.hpvc_ev_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_ev_enabled','on') and as_timestamp(states['input_boolean.hpvc_ev_enabled'].last_changed,0) == on_epoch|float(0)) or (not is_state('binary_sensor.hpvc_ev_recovery_ready','on') and as_timestamp(now()) - as_timestamp(states['binary_sensor.hpvc_ev_recovery_ready'].last_changed,0) >= 120) }}
+    - if:
+      - condition: template
+        value_template: >-
+          {{ (is_state('input_boolean.hpvc_ev_switch_pending','off') and not (provider=='Universal / Manual' and is_state('binary_sensor.hpvc_hesc_manual_conflict','on')) and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off') and (provider not in ['HESC','EV-Control Pro (HESC)'] or as_timestamp(states['input_select.hpvc_hesc_pv_release_mode'].last_changed,0) <= started|float(0))) and states('input_select.hpvc_ev_integration') == provider and as_timestamp(states['input_select.hpvc_ev_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_ev_enabled','on') and as_timestamp(states['input_boolean.hpvc_ev_enabled'].last_changed,0) == on_epoch|float(0) and ((as_timestamp(now()) >= started|float(0) + 86400) or not is_state('binary_sensor.hpvc_ev_recovery_ready','on')) }}
+      then:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.hpvc_ev_enabled
+      - variables:
+          off_epoch: "{{ as_timestamp(states['input_boolean.hpvc_ev_enabled'].last_changed,0) }}"
+      - repeat:
+          sequence:
+          - wait_template: >-
+              {{ (as_timestamp(now()) >= started|float(0) + 86400) or not ((is_state('input_boolean.hpvc_ev_switch_pending','off') and not (provider=='Universal / Manual' and is_state('binary_sensor.hpvc_hesc_manual_conflict','on')) and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off') and (provider not in ['HESC','EV-Control Pro (HESC)'] or as_timestamp(states['input_select.hpvc_hesc_pv_release_mode'].last_changed,0) <= started|float(0))) and states('input_select.hpvc_ev_integration') == provider and as_timestamp(states['input_select.hpvc_ev_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_ev_enabled','off') and as_timestamp(states['input_boolean.hpvc_ev_enabled'].last_changed,0) == off_epoch|float(0)) or (is_state('binary_sensor.hpvc_ev_recovery_ready','on') and is_state('sensor.hpvc_node_red_runtime_health','Ready')) }}
+            timeout:
+              seconds: "{{ [1, [86400, (started|float(0) + 86400 - as_timestamp(now()))|round(0,'ceil')|int] | min] | max }}"
+            continue_on_timeout: true
+          - condition: template
+            value_template: >-
+              {{ (is_state('input_boolean.hpvc_ev_switch_pending','off') and not (provider=='Universal / Manual' and is_state('binary_sensor.hpvc_hesc_manual_conflict','on')) and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off') and (provider not in ['HESC','EV-Control Pro (HESC)'] or as_timestamp(states['input_select.hpvc_hesc_pv_release_mode'].last_changed,0) <= started|float(0))) and states('input_select.hpvc_ev_integration') == provider and as_timestamp(states['input_select.hpvc_ev_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_ev_enabled','off') and as_timestamp(states['input_boolean.hpvc_ev_enabled'].last_changed,0) == off_epoch|float(0) }}
+          - wait_template: >-
+              {{ (as_timestamp(now()) >= started|float(0) + 86400) or not ((is_state('input_boolean.hpvc_ev_switch_pending','off') and not (provider=='Universal / Manual' and is_state('binary_sensor.hpvc_hesc_manual_conflict','on')) and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off') and (provider not in ['HESC','EV-Control Pro (HESC)'] or as_timestamp(states['input_select.hpvc_hesc_pv_release_mode'].last_changed,0) <= started|float(0))) and states('input_select.hpvc_ev_integration') == provider and as_timestamp(states['input_select.hpvc_ev_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_ev_enabled','off') and as_timestamp(states['input_boolean.hpvc_ev_enabled'].last_changed,0) == off_epoch|float(0)) or not (is_state('binary_sensor.hpvc_ev_recovery_ready','on') and is_state('sensor.hpvc_node_red_runtime_health','Ready')) }}
+            timeout:
+              seconds: "{{ [1, [30, (started|float(0) + 86400 - as_timestamp(now()))|round(0,'ceil')|int] | min] | max }}"
+            continue_on_timeout: true
+          until:
+          - condition: template
+            value_template: >-
+              {{ (as_timestamp(now()) >= started|float(0) + 86400) or not wait.completed or not ((is_state('input_boolean.hpvc_ev_switch_pending','off') and not (provider=='Universal / Manual' and is_state('binary_sensor.hpvc_hesc_manual_conflict','on')) and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off') and (provider not in ['HESC','EV-Control Pro (HESC)'] or as_timestamp(states['input_select.hpvc_hesc_pv_release_mode'].last_changed,0) <= started|float(0))) and states('input_select.hpvc_ev_integration') == provider and as_timestamp(states['input_select.hpvc_ev_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_ev_enabled','off') and as_timestamp(states['input_boolean.hpvc_ev_enabled'].last_changed,0) == off_epoch|float(0)) }}
+      - condition: template
+        value_template: >-
+          {{ (is_state('input_boolean.hpvc_ev_switch_pending','off') and not (provider=='Universal / Manual' and is_state('binary_sensor.hpvc_hesc_manual_conflict','on')) and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off') and (provider not in ['HESC','EV-Control Pro (HESC)'] or as_timestamp(states['input_select.hpvc_hesc_pv_release_mode'].last_changed,0) <= started|float(0))) and states('input_select.hpvc_ev_integration') == provider and as_timestamp(states['input_select.hpvc_ev_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_ev_enabled','off') and as_timestamp(states['input_boolean.hpvc_ev_enabled'].last_changed,0) == off_epoch|float(0) }}
+      - if:
+        - condition: template
+          value_template: "{{ as_timestamp(now()) >= started|float(0) + 86400 }}"
+        then:
+        - action: input_text.set_value
+          target:
+            entity_id: input_text.hpvc_ev_recovery_expired
+          data:
+            value: "{{ provider }}"
+        - stop: Automatic recovery expired after 24 hours
+      - condition: template
+        value_template: >-
+          {{ not (as_timestamp(now()) >= started|float(0) + 86400) and (is_state('input_boolean.hpvc_ev_switch_pending','off') and not (provider=='Universal / Manual' and is_state('binary_sensor.hpvc_hesc_manual_conflict','on')) and is_state('input_boolean.hpvc_enabled','on') and is_state('input_boolean.hpvc_update_in_progress','off') and is_state('input_boolean.hpvc_update_reload_required','off') and (provider not in ['HESC','EV-Control Pro (HESC)'] or as_timestamp(states['input_select.hpvc_hesc_pv_release_mode'].last_changed,0) <= started|float(0))) and states('input_select.hpvc_ev_integration') == provider and as_timestamp(states['input_select.hpvc_ev_integration'].last_changed,0) == selection_epoch|float(0) and as_timestamp(states['input_boolean.hpvc_enabled'].last_changed,0) == master_epoch|float(0) and is_state('input_boolean.hpvc_ev_enabled','off') and as_timestamp(states['input_boolean.hpvc_ev_enabled'].last_changed,0) == off_epoch|float(0) and is_state('binary_sensor.hpvc_ev_recovery_ready','on') and is_state('sensor.hpvc_node_red_runtime_health','Ready') and as_timestamp(now()) - as_timestamp(states['binary_sensor.hpvc_ev_recovery_ready'].last_changed,0) >= 30 }}
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.hpvc_ev_enabled
   hpvc_nr_setup_collapse_empty:
     alias: HPVC · Setup · Collapse legacy empty inverter placeholder (Node-RED action)
     mode: single
@@ -6690,6 +6883,80 @@ script:
       target:
         entity_id: input_boolean.hpvc_report_ready
 automation:
+- id: hpvc_optional_recovery
+  alias: HPVC Optional Recovery
+  mode: parallel
+  trigger:
+  - platform: state
+    entity_id: binary_sensor.hpvc_battery_recovery_ready
+    from: 'on'
+    to: 'off'
+    id: battery
+  - platform: state
+    entity_id: binary_sensor.hpvc_ev_recovery_ready
+    from: 'on'
+    to: 'off'
+    id: ev
+  - platform: homeassistant
+    event: start
+    id: startup
+  - platform: state
+    entity_id: input_boolean.hpvc_enabled
+    to: 'on'
+    id: master
+  - platform: state
+    entity_id: input_select.hpvc_ev_integration
+    to: null
+    id: clear_ev
+  - platform: state
+    entity_id: input_select.hpvc_battery_integration
+    to: null
+    id: clear_battery
+  - platform: state
+    entity_id: input_boolean.hpvc_ev_enabled
+    to: 'on'
+    id: clear_ev
+  - platform: state
+    entity_id: input_boolean.hpvc_control_hbc_strategy
+    to: 'on'
+    id: clear_battery
+  action:
+  - if:
+    - condition: template
+      value_template: >-
+        {{ trigger.id == 'clear_battery' and states('input_text.hpvc_battery_recovery_expired') not in ['','unknown','unavailable'] and trigger.from_state is not none and trigger.from_state.state not in ['unknown','unavailable'] }}
+    then:
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.hpvc_battery_recovery_expired
+      data:
+        value: ''
+  - if:
+    - condition: template
+      value_template: >-
+        {{ trigger.id in ['battery','startup','master'] and is_state('input_boolean.hpvc_control_hbc_strategy','on') and is_state('binary_sensor.hpvc_battery_recovery_ready','off') and is_state('script.hpvc_battery_recovery','off') }}
+    then:
+    - action: script.turn_on
+      target:
+        entity_id: script.hpvc_battery_recovery
+  - if:
+    - condition: template
+      value_template: >-
+        {{ trigger.id == 'clear_ev' and states('input_text.hpvc_ev_recovery_expired') not in ['','unknown','unavailable'] and trigger.from_state is not none and trigger.from_state.state not in ['unknown','unavailable'] }}
+    then:
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.hpvc_ev_recovery_expired
+      data:
+        value: ''
+  - if:
+    - condition: template
+      value_template: >-
+        {{ trigger.id in ['ev','startup','master'] and is_state('input_boolean.hpvc_ev_enabled','on') and is_state('binary_sensor.hpvc_ev_recovery_ready','off') and is_state('script.hpvc_ev_recovery','off') }}
+    then:
+    - action: script.turn_on
+      target:
+        entity_id: script.hpvc_ev_recovery
 - id: hpvc_battery_integration_handover
   alias: HPVC · Battery · Safe automatic provider handover
   mode: restart
@@ -6995,7 +7262,7 @@ automation:
       value_template: >-
         {% set raw=state_attr('sensor.hpvc_charge_priority_state','battery_configuration') or {} %}
         {% set cfg=raw | from_json(default={}) if raw is string else raw %}
-        {{ states('input_select.hpvc_battery_integration') == watched_provider and (as_timestamp(states['input_select.hpvc_battery_integration'].last_changed,0) if states['input_select.hpvc_battery_integration'] is not none else 0) == watched_selection | float(0) and (as_timestamp(states['input_boolean.hpvc_control_hbc_strategy'].last_changed,0) if states['input_boolean.hpvc_control_hbc_strategy'] is not none else 0) == watched_switch | float(0) and (watched_provider == 'Disabled' or cfg is not mapping or cfg.get('provider') != watched_provider or cfg.get('status') != 'ready') }}
+        {{ not is_state('script.hpvc_battery_recovery','on') and states('input_select.hpvc_battery_integration') == watched_provider and (as_timestamp(states['input_select.hpvc_battery_integration'].last_changed,0) if states['input_select.hpvc_battery_integration'] is not none else 0) == watched_selection | float(0) and (as_timestamp(states['input_boolean.hpvc_control_hbc_strategy'].last_changed,0) if states['input_boolean.hpvc_control_hbc_strategy'] is not none else 0) == watched_switch | float(0) and (watched_provider == 'Disabled' or cfg is not mapping or cfg.get('provider') != watched_provider or cfg.get('status') != 'ready') }}
     - service: input_boolean.turn_off
       target:
         entity_id: input_boolean.hpvc_control_hbc_strategy
@@ -7064,7 +7331,7 @@ automation:
   - condition: template
     value_template: "{% set health_ready = is_state('sensor.hpvc_node_red_runtime_health', 'Ready') %} {% set pending = is_state('input_boolean.hpvc_update_reload_required',\
       \ 'on') %} {% set update_done = is_state('input_boolean.hpvc_update_in_progress', 'off') %} {% set message = states('input_text.hpvc_update_status')\
-      \ %} {% set correct_version = is_state('sensor.hpvc_installed_version', '2.0.1') %} {% set names = ['inputs', 'engine', 'outputs',\
+      \ %} {% set correct_version = is_state('sensor.hpvc_installed_version', '2.0.2') %} {% set names = ['inputs', 'engine', 'outputs',\
       \ 'reports', 'maintenance'] %} {% set now_s = as_timestamp(now()) %} {% set ns = namespace(all_fresh=true) %} {% for name in names\
       \ %}\n  {% set epoch = states('input_number.hpvc_health_' ~ name ~ '_epoch') | float(0) %}\n  {% if epoch <= 0 or now_s - epoch\
       \ < 0 or now_s - epoch >= 30 %}\n    {% set ns.all_fresh = false %}\n  {% endif %}\n{% endfor %} {% set preparing = pending and\
@@ -7125,13 +7392,14 @@ automation:
     - input_select.hpvc_ev_control_source
     - input_boolean.hpvc_ev_switch_pending
     - input_boolean.hpvc_ev_enabled
+    - script.hpvc_ev_recovery
     - input_boolean.hpvc_external_release_request
     - input_boolean.hpvc_external_release_lease_valid
     - binary_sensor.hpvc_hesc_release_owner_ready
     - input_select.hpvc_hesc_pv_release_mode
   condition:
   - condition: template
-    value_template: "{{ not ((states('input_select.hpvc_hesc_pv_release_mode') == 'Full PV release' or states['input_select.hpvc_hesc_pv_release_mode'] is none) and states('input_select.hpvc_ev_integration') in ['HESC','EV-Control Pro (HESC)']\n         and is_state('input_select.hpvc_ev_control_source',\
+    value_template: "{{ is_state('script.hpvc_ev_recovery','on') or not ((states('input_select.hpvc_hesc_pv_release_mode') == 'Full PV release' or states['input_select.hpvc_hesc_pv_release_mode'] is none) and states('input_select.hpvc_ev_integration') in ['HESC','EV-Control Pro (HESC)']\n         and is_state('input_select.hpvc_ev_control_source',\
       \ 'HESC')\n         and is_state('input_boolean.hpvc_ev_switch_pending', 'off')\n         and is_state('input_boolean.hpvc_ev_enabled',\
       \ 'on')\n         and is_state('binary_sensor.hpvc_hesc_release_owner_ready', 'on')) }}"
   action:
@@ -7160,7 +7428,7 @@ automation:
   - condition: template
     value_template: "{% set now_s = as_timestamp(now()) | float(0) %} {% set hb = states('input_number.hpvc_engine_heartbeat_epoch')\
       \ | float(0) %} {% set verified = states('input_number.hpvc_external_release_verified_epoch') | float(0) %} {% set hb_age = now_s\
-      \ - hb %} {% set verified_age = now_s - verified %} {{ not (states('input_select.hpvc_hesc_pv_release_mode') == 'Full PV release' or states['input_select.hpvc_hesc_pv_release_mode'] is none) or not states('input_select.hpvc_ev_integration') in ['HESC','EV-Control Pro (HESC)']\n   or not is_state('input_select.hpvc_ev_control_source',\
+      \ - hb %} {% set verified_age = now_s - verified %} {{ is_state('script.hpvc_ev_recovery','on') or not (states('input_select.hpvc_hesc_pv_release_mode') == 'Full PV release' or states['input_select.hpvc_hesc_pv_release_mode'] is none) or not states('input_select.hpvc_ev_integration') in ['HESC','EV-Control Pro (HESC)']\n   or not is_state('input_select.hpvc_ev_control_source',\
       \ 'HESC')\n   or not is_state('input_boolean.hpvc_ev_switch_pending', 'off')\n   or not is_state('input_boolean.hpvc_ev_enabled',\
       \ 'on')\n   or not is_state('binary_sensor.hpvc_hesc_release_owner_ready', 'on')\n   or hb <= 0 or verified <= 0\n   or hb_age\
       \ < 0 or hb_age >= 30\n   or verified_age < 0 or verified_age >= 30 }}"

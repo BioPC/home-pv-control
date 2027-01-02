@@ -18,7 +18,7 @@ views:
           <div align="center">
 
 
-          ## Home PV Control (v2.0.1)
+          ## Home PV Control (v2.0.2)
 
           #### Standalone PV optimization for dynamic energy contracts.
           Optional Battery and EV integration.
@@ -698,6 +698,150 @@ views:
           action: none
         double_tap_action:
           action: none
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: input_text.hpvc_battery_controller_notice
+        state_not: ''
+      - condition: state
+        entity: sensor.hpvc_node_red_runtime_health
+        state: Ready
+      - condition: state
+        entity: input_boolean.hpvc_enabled
+        state: 'on'
+      card:
+        type: markdown
+        text_only: true
+        content: >-
+          {% set chosen=states('input_select.hpvc_battery_integration') %}
+          {% set notice=states('input_text.hpvc_battery_controller_notice') %}
+          {% if chosen not in ['Disabled','unknown','unavailable','None'] and notice.startswith(chosen ~ '|') %}
+          <ha-alert alert-type="warning" title="Battery controller conflict">
+          {{ chosen | e }} selected. {{ notice.split('|',1)[1] | e }}
+          </ha-alert>
+          {% endif %}
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: input_text.hpvc_battery_recovery_expired
+        state_not: ''
+      - condition: state
+        entity: input_boolean.hpvc_control_hbc_strategy
+        state: 'off'
+      card:
+        type: markdown
+        text_only: true
+        content: >-
+          {% set expired=states('input_text.hpvc_battery_recovery_expired') %}
+          {% if expired not in ['unknown','unavailable','Disabled','None',''] and expired==states('input_select.hpvc_battery_integration') %}
+          <ha-alert alert-type="warning" title="Battery recovery expired">
+          {{ expired | e }} did not recover within 24 hours. Check Optional Battery Setup and turn on Enable Batteries manually when ready.
+          </ha-alert>
+          {% endif %}
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: input_text.hpvc_ev_controller_notice
+        state_not: ''
+      - condition: state
+        entity: sensor.hpvc_node_red_runtime_health
+        state: Ready
+      - condition: state
+        entity: input_boolean.hpvc_enabled
+        state: 'on'
+      card:
+        type: markdown
+        text_only: true
+        content: >-
+          {% set chosen=states('input_select.hpvc_ev_integration') %}
+          {% set notice=states('input_text.hpvc_ev_controller_notice') %}
+          {% if chosen not in ['Disabled','unknown','unavailable','None'] and notice.startswith(chosen ~ '|') %}
+          <ha-alert alert-type="warning" title="EV controller conflict">
+          {{ chosen | e }} selected. {{ notice.split('|',1)[1] | e }}
+          </ha-alert>
+          {% endif %}
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: input_text.hpvc_ev_recovery_expired
+        state_not: ''
+      - condition: state
+        entity: input_boolean.hpvc_ev_enabled
+        state: 'off'
+      card:
+        type: markdown
+        text_only: true
+        content: >-
+          {% set expired=states('input_text.hpvc_ev_recovery_expired') %}
+          {% if expired not in ['unknown','unavailable','Disabled','None',''] and expired==states('input_select.hpvc_ev_integration') %}
+          <ha-alert alert-type="warning" title="EV recovery expired">
+          {{ expired | e }} did not recover within 24 hours. Check Optional EV ECO Setup and turn on Enable EV ECO manually when ready.
+          </ha-alert>
+          {% endif %}
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: script.hpvc_battery_recovery
+        state: 'on'
+      card:
+        type: markdown
+        text_only: true
+        content: >-
+          <ha-alert alert-type="warning" title="Batteries paused">
+          {{ states('input_select.hpvc_battery_integration') | e }} · {{ 'Checking stability' if is_state('binary_sensor.hpvc_battery_recovery_ready','on') else 'Waiting for recovery' }}.
+          {% if is_state('input_boolean.hpvc_control_hbc_strategy','off') %}Automatic recovery pending. Recovery requires 30 stable seconds within 24 hours of the first fault.
+          {% else %}PV coordination is suspended. Turn off Batteries to cancel automatic recovery.{% endif %}
+          </ha-alert>
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: script.hpvc_battery_recovery
+        state: 'on'
+      - condition: state
+        entity: input_boolean.hpvc_control_hbc_strategy
+        state: 'off'
+      card:
+        type: button
+        name: Cancel Batteries recovery
+        icon: mdi:stop-circle-outline
+        show_state: false
+        tap_action:
+          action: perform-action
+          perform_action: script.turn_off
+          target:
+            entity_id: script.hpvc_battery_recovery
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: script.hpvc_ev_recovery
+        state: 'on'
+      card:
+        type: markdown
+        text_only: true
+        content: >-
+          <ha-alert alert-type="warning" title="EV ECO paused">
+          {{ states('input_select.hpvc_ev_integration') | e }} · {{ 'Checking stability' if is_state('binary_sensor.hpvc_ev_recovery_ready','on') else 'Waiting for recovery' }}.
+          {% if is_state('input_boolean.hpvc_ev_enabled','off') %}Automatic recovery pending. Recovery requires 30 stable seconds within 24 hours of the first fault.
+          {% else %}PV coordination is suspended. Turn off EV ECO to cancel automatic recovery.{% endif %}
+          </ha-alert>
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: script.hpvc_ev_recovery
+        state: 'on'
+      - condition: state
+        entity: input_boolean.hpvc_ev_enabled
+        state: 'off'
+      card:
+        type: button
+        name: Cancel EV ECO recovery
+        icon: mdi:stop-circle-outline
+        show_state: false
+        tap_action:
+          action: perform-action
+          perform_action: script.turn_off
+          target:
+            entity_id: script.hpvc_ev_recovery
     - type: conditional
       conditions:
       - condition: state
@@ -5943,6 +6087,10 @@ views:
             {% set message.kind = 'info' if age < 120 else 'warning' %}
             {% set message.title = 'Switching battery provider' if age < 120 else 'Battery handover not verified' %}
             {% set message.detail = 'Waiting for previous PV release and HBC override to settle.' if age < 120 else 'Select Disabled and retry after checking the previous manager and Node-RED.' %}
+          {% elif hpvc_on and is_state('sensor.hpvc_node_red_runtime_health','Ready') and states('input_text.hpvc_battery_controller_notice').startswith(states('input_select.hpvc_battery_integration') ~ '|') %}
+            {% set message.kind = 'warning' %}
+            {% set message.title = 'Battery controller conflict' %}
+            {% set message.detail = states('input_select.hpvc_battery_integration') ~ ' selected. ' ~ states('input_text.hpvc_battery_controller_notice').split('|',1)[1] %}
           {% elif selected == 'HBC' and not is_state('binary_sensor.hpvc_hbc_available','on') %}
             {% set message.kind = 'warning' %}
             {% set message.title = 'HBC+ unavailable' if state_attr('binary_sensor.hpvc_hbc_available','provider') == 'HBC+' else 'HBC unavailable' %}
@@ -6633,6 +6781,10 @@ views:
             {% set message.kind = 'info' if selected in ['Disabled','None'] else 'warning' %}
             {% set message.title = 'EV ECO not configured' %}
             {% set message.detail = 'Select EVCC, EV-Control Pro (HESC), OmniBattery or Universal / Manual below to configure EV ECO.' %}
+          {% elif hpvc_on and is_state('sensor.hpvc_node_red_runtime_health','Ready') and states('input_text.hpvc_ev_controller_notice').startswith(states('input_select.hpvc_ev_integration') ~ '|') %}
+            {% set message.kind = 'warning' %}
+            {% set message.title = 'EV controller conflict' %}
+            {% set message.detail = states('input_select.hpvc_ev_integration') ~ ' selected. ' ~ states('input_text.hpvc_ev_controller_notice').split('|',1)[1] %}
           {% elif selected in ['HESC','EV-Control Pro (HESC)'] %}
             {% if not is_state('binary_sensor.hpvc_hesc_available','on') %}
               {% set message.kind = 'warning' %}
