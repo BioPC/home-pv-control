@@ -1896,7 +1896,7 @@ template:
         {% for role in ['power','soc','available_power','demand','availability','taper'] %}
         {% set id=states('input_text.hpvc_manual_battery' ~ i ~ '_' ~ role) | trim %}
         {% if id | regex_match('^(sensor|binary_sensor|number|switch|select|input_boolean|input_text|input_select|input_number)[.][a-z0-9_]+$') and states[id] is not none %}
-        {% set ns.data=dict(ns.data, **{id:dict(value=states(id),unit=state_attr(id,'unit_of_measurement')|default('',true),reported_ms=as_timestamp(states[id].last_reported,0)*1000)}) %}
+        {% set ns.data=dict(ns.data, **{id:dict(device=device_id(id) or '',value=states(id),unit=state_attr(id,'unit_of_measurement')|default('',true),reported_ms=as_timestamp(states[id].last_reported,0)*1000)}) %}
         {% endif %}
         {% endfor %}
         {% endfor %}
@@ -1931,7 +1931,7 @@ template:
         {% set pa=as_timestamp(now())-as_timestamp(states[p].last_reported,0) if p | regex_match('^(sensor|number|input_number)[.][a-z0-9_]+$') and states[p] is not none else 999999 %}
         {% set qa=as_timestamp(now())-as_timestamp(states[q].last_reported,0) if q | regex_match('^(sensor|number|input_number)[.][a-z0-9_]+$') and states[q] is not none else 999999 %}
         {% set aa=as_timestamp(now())-as_timestamp(states[aid].last_reported,0) if aid | regex_match('^(sensor|number|input_number)[.][a-z0-9_]+$') and states[aid] is not none else 999999 %}
-        {% set ready=p|regex_match('^(sensor|number|input_number)[.][a-z0-9_]+$') and q|regex_match('^(sensor|number|input_number)[.][a-z0-9_]+$') and p not in ns.powers and q not in ns.socs and power is not none and power|abs<=100000 and punit in ['w','kw'] and 0<=pa<=120 and soc is not none and 0<=soc<=100 and state_attr(q,'unit_of_measurement')=='%' and 0<=qa<=7200 and maxw is not none and 0<maxw<=100000 and target is not none and 0<target<=100 and sign in ['Negative when charging','Positive when charging'] and (method=='Automatic power detection' or (method=='Charging status / strategy entity' and did|regex_match('^(binary_sensor|sensor|switch|input_boolean|input_text|select|input_select)[.][a-z0-9_]+$') and states(did)|lower not in bad and (did|regex_match('^input_(boolean|text|select|number)[.]') or (states[did] is not none and 0<=as_timestamp(now())-as_timestamp(states[did].last_reported,0)<=7200)) and values|count>0)) and (aid in bad or (aw is not none and 0<=aw<=100000 and 0<=aa<=120)) and (vid in bad or (vid|regex_match('^(binary_sensor|sensor|switch|input_boolean)[.][a-z0-9_]+$') and states(vid)|lower in ['on','off','true','false'] and (vid|regex_match('^input_(boolean|text|select|number)[.]') or (states[vid] is not none and 0<=as_timestamp(now())-as_timestamp(states[vid].last_reported,0)<=7200)))) and (tid in bad or (tid|regex_match('^(binary_sensor|sensor|switch|input_boolean)[.][a-z0-9_]+$') and states(tid)|lower in ['on','off','true','false'] and (tid|regex_match('^input_(boolean|text|select|number)[.]') or (states[tid] is not none and 0<=as_timestamp(now())-as_timestamp(states[tid].last_reported,0)<=7200)))) %}
+        {% set ready=p|regex_match('^(sensor|number|input_number)[.][a-z0-9_]+$') and q|regex_match('^(sensor|number|input_number)[.][a-z0-9_]+$') and p not in ns.powers and q not in ns.socs and power is not none and power|abs<=100000 and punit in ['w','kw'] and (0<=pa<=120 or (pa>120 and power==0 and method=='Automatic power detection' and p.startswith('sensor.') and q.startswith('sensor.') and device_id(p) and device_id(p)==device_id(q) and 0<=qa<=120 and states[p] is not none and as_timestamp(states[p].last_reported,0)>0 and state_attr(p,'restored') != true and state_attr(q,'restored') != true)) and soc is not none and 0<=soc<=100 and state_attr(q,'unit_of_measurement')=='%' and 0<=qa<=7200 and maxw is not none and 0<maxw<=100000 and target is not none and 0<target<=100 and sign in ['Negative when charging','Positive when charging'] and (method=='Automatic power detection' or (method=='Charging status / strategy entity' and did|regex_match('^(binary_sensor|sensor|switch|input_boolean|input_text|select|input_select)[.][a-z0-9_]+$') and states(did)|lower not in bad and (did|regex_match('^input_(boolean|text|select|number)[.]') or (states[did] is not none and 0<=as_timestamp(now())-as_timestamp(states[did].last_reported,0)<=7200)) and values|count>0)) and (aid in bad or (aw is not none and 0<=aw<=100000 and 0<=aa<=120)) and (vid in bad or (vid|regex_match('^(binary_sensor|sensor|switch|input_boolean)[.][a-z0-9_]+$') and states(vid)|lower in ['on','off','true','false'] and (vid|regex_match('^input_(boolean|text|select|number)[.]') or (states[vid] is not none and 0<=as_timestamp(now())-as_timestamp(states[vid].last_reported,0)<=7200)))) and (tid in bad or (tid|regex_match('^(binary_sensor|sensor|switch|input_boolean)[.][a-z0-9_]+$') and states(tid)|lower in ['on','off','true','false'] and (tid|regex_match('^input_(boolean|text|select|number)[.]') or (states[tid] is not none and 0<=as_timestamp(now())-as_timestamp(states[tid].last_reported,0)<=7200)))) %}
         {% set name=states('input_text.'~k~'name') %}
         {% set ns.rows=ns.rows+[dict(name=('Battery '~i if name|lower in bad else name),power=power if ready else none,soc=soc if ready else none,ready=ready)] %}
         {% set ns.powers=ns.powers+[p] %}{% set ns.socs=ns.socs+[q] %}
@@ -2570,6 +2570,10 @@ template:
       snapshot_epoch_ms: '{{ (as_timestamp(now(), 0) * 1000) | int }}'
       freshness_transport: ha_template_last_reported_snapshot
       hbc_health_state: "{{ states('sensor.hbc_health') }}"
+      hbc_run_state: "{{ states('sensor.hbc_last_run') }}"
+      hbc_run_reported_ms: >-
+        {% set run = states['sensor.hbc_last_run'] %}
+        {{ (as_timestamp(run.last_reported,0)*1000)|int if run is not none and state_attr('sensor.hbc_last_run','restored') != true else 0 }}
       hbc_health_last_reported_ms: >-
         {% set st = states['sensor.hbc_health'] %}
         {{ (as_timestamp(st.last_reported,0)*1000)|int if st is not none else 0 }}
@@ -2850,7 +2854,13 @@ template:
           {% set conn=state_attr(ids.setup,'hesc_ev_connected_sensor')|default('',true)|trim if ids.setup else '' %}
           {% set reported=as_timestamp(states[raw].last_reported,0)*1000 if raw and states[raw] is not none else 0 %}
           {% set unit=state_attr(raw,'unit_of_measurement')|default('',true)|lower if raw else '' %}
-          {% set power_ok=raw.startswith('sensor.') and is_number(states(raw)) and unit in ['w','kw'] and 0<=states(raw)|float(-1)*(1000 if unit=='kw' else 1)<=50000 and 0<=as_timestamp(now())*1000-reported<=120000 %}
+          {% set confirm=namespace(rows=[],ok=true) %}
+          {% for key in [ids.valid,ids.connected,ids.eco] %}
+            {% set ts=(as_timestamp(states[key].last_reported,0)*1000)|int if key and states[key] is not none and state_attr(key,'restored') != true else 0 %}
+            {% if not key or not 0<=as_timestamp(now())*1000-ts<=120000 %}{% set confirm.ok=false %}{% endif %}
+            {% set confirm.rows=confirm.rows+[dict(id=key,value=states(key) if key else '',reported_ms=ts)] %}
+          {% endfor %}
+          {% set power_ok=raw.startswith('sensor.') and is_number(states(raw)) and unit in ['w','kw'] and 0<=states(raw)|float(-1)*(1000 if unit=='kw' else 1)<=50000 and reported>0 and state_attr(raw,'restored') != true and 0<=as_timestamp(now())*1000-reported and (as_timestamp(now())*1000-reported<=120000 or (states(raw)|float(-1)==0 and confirm.ok)) %}
           {% set prefix='input_number.hpvc_ev' if loop.index==1 else 'input_number.hpvc_ev2' %}
           {% set plan=row.plans[0] if row.plans|count==1 else '' %}
           {% set plan_state=states(plan) if plan else '' %}
@@ -2872,8 +2882,8 @@ template:
           {% set mode_state=states(mode)|lower|trim if mode else '' %}
           {% set mode_known=mode and mode_state not in ['','unknown','unavailable'] %}
           {% set sw_known=sw and states(sw) in ['on','off'] %}
-          {% set raw_eco=(mode_known and values and mode_state in values.split(',')|map('trim')|map('lower')|list) or (sw_known and is_state(sw,'on')) %}
-          {% set row_ok=dev and dev not in fleet.devices and ids.values()|reject('eq','')|list|count==ids|count and is_state(ids.valid,'on') and states(ids.eco) in ['on','off'] and states(ids.connected) in ['on','off'] and power_ok and conn and raw_conn not in ['','unknown','unavailable'] and (is_state(ids.connected,'on') == (raw_conn not in ['off']+disconnected)) and (mode_known or sw_known) and (is_state(ids.eco,'on') == (true if raw_eco else false)) and (installer_ok or (not native.starts and not native.installers and not plan)) and 0<min<=max<=50000 %}
+          {% set raw_eco=(mode_known and values and mode_state in values.split(',')|map('trim')|map('lower')|list) and (not sw or (sw_known and is_state(sw,'on'))) %}
+          {% set row_ok=dev and dev not in fleet.devices and ids.values()|reject('eq','')|list|count==ids|count and is_state(ids.valid,'on') and states(ids.eco) in ['on','off'] and states(ids.connected) in ['on','off'] and power_ok and conn and raw_conn not in ['','unknown','unavailable'] and (is_state(ids.connected,'on') == (raw_conn not in ['off']+disconnected)) and mode_known and values|trim and (not sw or sw_known) and (is_state(ids.eco,'on') == (true if raw_eco else false)) and (installer_ok or (not native.starts and not native.installers and not plan)) and 0<min<=max<=50000 %}
           {% if not known %}{% set fleet.known=false %}{% endif %}
           {% if not dev or dev in fleet.devices %}{% set fleet.valid=false %}{% endif %}
           {% set fleet.devices=fleet.devices+[dev] %}
@@ -2883,7 +2893,7 @@ template:
             {% set fleet.powers=fleet.powers+[raw] %}
             {% set fleet.connections=fleet.connections+[conn] %}
           {% endif %}
-          {% set fleet.rows=fleet.rows+[dict(id=loop.index,ids=ids,device=dev,controlled=controlled,raw=raw,mode=mode,values=values,solar_switch=sw,connection=conn,power_state=states(raw) if raw else '',power_reported_ms=reported,ready=controlled and row_ok,min_w=min,max_w=max,min_source=min_source,max_source=max_source,native=dict(plan=plan,plan_state=plan_state,plan_reported_ms=plan_reported,starts=native.starts if complete else [],installers=native.installers if complete else []))] %}
+          {% set fleet.rows=fleet.rows+[dict(id=loop.index,ids=ids,device=dev,controlled=controlled,raw=raw,mode=mode,values=values,solar_switch=sw,connection=conn,power_state=states(raw) if raw else '',power_reported_ms=reported,idle_proof=confirm.rows,ready=controlled and row_ok,min_w=min,max_w=max,min_source=min_source,max_source=max_source,native=dict(plan=plan,plan_state=plan_state,plan_reported_ms=plan_reported,starts=native.starts if complete else [],installers=native.installers if complete else []))] %}
         {% endfor %}
         {% set ready=1<=cars|count<=2 and 1<=fleet.active<=2 and fleet.known and fleet.valid and shared.values()|reject('eq','')|list|count==shared|count and is_state(shared.enabled,'on') and is_state(shared.shadow,'off') and is_state(shared.use,'off') and is_state(shared.sun,'on') %}
         {{ dict(ids=shared,cars=cars,rows=fleet.rows,ready=ready) }}
@@ -2956,7 +2966,7 @@ template:
           {% if custom and not id %}{% set ns.invalid = true %}{% endif %}
           {% if id and id not in ns.used %}
             {% set st = states[id] %}
-            {% set ns.rows = ns.rows + [(role,dict(id=id,value=states(id),unit=state_attr(id,'unit_of_measurement') | default('',true),reported_ms=(as_timestamp(st.last_reported,0)*1000)|int if st is not none else 0))] %}
+            {% set ns.rows = ns.rows + [(role,dict(id=id,device=device_id(id) or '',value=states(id),unit=state_attr(id,'unit_of_measurement') | default('',true),reported_ms=(as_timestamp(st.last_reported,0)*1000)|int if st is not none else 0))] %}
             {% set ns.used = ns.used + [id] %}
           {% elif id %}{% set ns.invalid=true %}{% endif %}
         {% endfor %}
@@ -2990,7 +3000,7 @@ template:
         {% if ns.ev %}
           {% set ns.device = device_id(ns.ev) %}
           {% set st = states[ns.ev] %}
-          {% set ns.rows = ns.rows + [('ev_status',dict(id=ns.ev,value=states(ns.ev),unit='',reported_ms=(as_timestamp(st.last_reported,0)*1000)|int if st is not none else 0))] %}
+          {% set ns.rows = ns.rows + [('ev_status',dict(id=ns.ev,device=ns.device or '',value=states(ns.ev),unit='',reported_ms=(as_timestamp(st.last_reported,0)*1000)|int if st is not none else 0))] %}
           {% if ns.device %}
             {% set siblings = device_entities(ns.device) | select('in', es) | list %}
             {% for role,pair in {'ev_power':['sensor','power'], 'ev_plugged':['binary_sensor','plug'], 'ev_online':['binary_sensor','connectivity'], 'ev_fault':['binary_sensor','problem']}.items() %}
@@ -3005,7 +3015,7 @@ template:
               {% if custom and not id %}{% set ns.invalid=true %}{% endif %}
               {% if id and id not in ns.used %}
                 {% set st = states[id] %}
-                {% set ns.rows = ns.rows + [(role,dict(id=id,value=states(id),unit=state_attr(id,'unit_of_measurement') | default('',true),reported_ms=(as_timestamp(st.last_reported,0)*1000)|int if st is not none else 0))] %}
+                {% set ns.rows = ns.rows + [(role,dict(id=id,device=device_id(id) or '',value=states(id),unit=state_attr(id,'unit_of_measurement') | default('',true),reported_ms=(as_timestamp(st.last_reported,0)*1000)|int if st is not none else 0))] %}
                 {% set ns.used=ns.used+[id] %}
               {% elif id %}{% set ns.invalid=true %}{% endif %}
             {% endfor %}
@@ -3017,10 +3027,10 @@ template:
           {% set st=states[ac] %}
           {% set ns.rows=ns.rows+[('ac',dict(id=ac,value=states(ac),unit=state_attr(ac,'unit_of_measurement'),reported_ms=(as_timestamp(st.last_reported,0)*1000)|int if st is not none else 0))] %}
         {% elif ac %}{% set ns.invalid=true %}{% endif %}
-        {% set ee=integration_entities('evcc') | list %}
+        {% set ee=(integration_entities('evcc_intg') | list + integration_entities('evcc') | list) | unique | list %}
         {% for id in (ee + (states.select | map(attribute='entity_id') | select('match','^select[.]evcc_[a-z0-9_]+_mode$') | list)) | unique | list %}
           {% set opts=state_attr(id,'options') or [] %}
-          {% if id.startswith('select.') and ('off' in opts and ('pv' in opts or 'minpv' in opts or 'now' in opts) or id.endswith('_mode') and id.startswith('select.evcc_')) %}
+          {% if id.startswith('select.') and ('off' in opts and ('pv' in opts or 'minpv' in opts or 'smart' in opts or 'now' in opts) or id.endswith('_mode') and (id.startswith('select.evcc_') or id in ee and not opts)) %}
             {% set ns.evcc_modes=ns.evcc_modes+[id] %}
           {% endif %}
         {% endfor %}
@@ -3386,7 +3396,7 @@ template:
     default_entity_id: sensor.hpvc_installed_version
     unique_id: hpvc_installed_version
     icon: mdi:tag
-    state: 2.0.0
+    state: 2.0.1
   - name: HPVC Diag Market/Export Price
     default_entity_id: sensor.hpvc_diag_market_export_price
     unique_id: hpvc_diag_market_export_price
@@ -3516,7 +3526,13 @@ template:
         {% set fresh=ready and id and value not in [''unknown'',''unavailable'',''none'',''''] and 0<=now_ms-(row.get(''reported_ms'',0)|float(0))<=120000
         %}
   
-        {{ value | replace(''_'','' '') | capitalize if fresh else ''Unavailable'' }}'
+        {% set idle=namespace(ok=ready and value==''balanced'' and row.get(''device'') and row.get(''value'')==value and row.get(''reported_ms'',0)|float(0)>0 and now_ms-row.get(''reported_ms'',0)|float(0)>120000 and state_attr(id,''previous_power_w'')|float(-1)==0 and state_attr(id,''restored'')!=true) %}
+        {% for role in [''active'',''charge'',''discharge''] if idle.ok %}
+          {% set r=s.get(role,{}) %}
+          {% set k=r.get(''id'','''') %}
+          {% if not k or r.get(''device'')!=row.get(''device'') or r.get(''value'')!=states(k) or state_attr(k,''restored'')==true or not 0<=now_ms-r.get(''reported_ms'',0)|float(0)<=120000 or (role==''active'' and state_attr(k,''total_batteries'')|int(0)<=0) or (role!=''active'' and (states(k)|float(-1)!=0 or r.get(''unit'','''')|lower not in [''w'',''kw''])) %}{% set idle.ok=false %}{% endif %}
+        {% endfor %}
+        {{ value | replace(''_'','' '') | capitalize if fresh else (''Idle (measured)'' if idle.ok else ''Unavailable'') }}'
       native_battery_soc: '{% set raw=state_attr(''sensor.hpvc_omnibattery_snapshot'',''sources'') or {} %}
   
         {% set s=raw | from_json(default={}) if raw is string else raw %}
@@ -5001,8 +5017,10 @@ template:
       {% set problem=namespace(reason='') %}
       {% if not is_state('binary_sensor.hbc_heartbeat_stale','off') %}
         {% set problem.reason='Heartbeat missing or stale' %}
-      {% elif states('sensor.hbc_health') not in ['ok','warning'] or not 0<=age<=150 %}
-        {% set problem.reason='Health report missing, stale or in error' %}
+      {% elif states('sensor.hbc_health') not in ['ok','warning'] or state_attr('sensor.hbc_health','restored') == true %}
+        {% set problem.reason='HBC+ health reports an error' if is_state('sensor.hbc_health','error') else 'HBC+ health report missing or unavailable' %}
+      {% elif age<0 or as_timestamp(health.last_reported,0)<=0 or (age>150 and not (states['sensor.hbc_last_run'] is not none and as_timestamp(states('sensor.hbc_last_run'),0)>0 and state_attr('sensor.hbc_last_run','restored') != true and 0<=as_timestamp(now())-as_timestamp(states['sensor.hbc_last_run'].last_reported,0)<=150)) %}
+        {% set problem.reason='Health report unchanged and no recent HBC+ heartbeat confirmed' %}
       {% elif state_attr('sensor.hbc_health','duplicate_tabs') != [] %}
         {% set problem.reason='Duplicate tabs or missing tab check' %}
       {% elif not (v is match('^v?1[.][0-9]+[.][0-9]+$') and control is match('^v?1[.][0-9]+[.][0-9]+$') and flow is match('^v?1[.][0-9]+[.][0-9]+$') and v.split('.')[1]|int(0)>=4 and v.split('.')[1]==control.split('.')[1]==flow.split('.')[1] and state_attr('sensor.hbc_package_version','mixed') is sameas false and state_attr('sensor.hbc_health','version_ok') is sameas true) %}
@@ -5012,7 +5030,7 @@ template:
       {% elif not is_state('script.hbc_flows_update','off') or not is_state('script.hbc_flows_restore','off') %}
         {% set problem.reason='Update or restore active or unverified' %}
       {% elif states('script.hbc_strategy_hold') not in ['on','off'] or states('script.hbc_strategy_release') not in ['on','off'] or state_attr('script.hbc_strategy_hold','restored') == true or state_attr('script.hbc_strategy_release','restored') == true or state_attr('input_text.hbc_strategy_arbiter','restored') == true or not ((mirror is mapping and mirror.get('b') is string and mirror.get('h') is mapping) or states('input_text.hbc_strategy_arbiter') == '') %}
-        {% set problem.reason='Strategy arbiter missing or invalid' %}
+        {% set problem.reason='Waiting for HBC+ to initialize the strategy arbiter' if states['input_text.hbc_strategy_arbiter'] is not none and is_state('input_text.hbc_strategy_arbiter','unknown') and state_attr('input_text.hbc_strategy_arbiter','restored') != true and states('script.hbc_strategy_hold') in ['on','off'] and states('script.hbc_strategy_release') in ['on','off'] else 'Strategy arbiter missing or invalid' %}
       {% endif %}
       {% set ready=problem.reason=='' %}
       {{ states('input_select.hpvc_battery_integration') not in ['OmniBattery','Disabled','Universal / Manual']
@@ -5035,8 +5053,10 @@ template:
         {% set problem=namespace(reason='') %}
         {% if not is_state('binary_sensor.hbc_heartbeat_stale','off') %}
           {% set problem.reason='Heartbeat missing or stale' %}
-        {% elif states('sensor.hbc_health') not in ['ok','warning'] or not 0<=age<=150 %}
-          {% set problem.reason='Health report missing, stale or in error' %}
+        {% elif states('sensor.hbc_health') not in ['ok','warning'] or state_attr('sensor.hbc_health','restored') == true %}
+          {% set problem.reason='HBC+ health reports an error' if is_state('sensor.hbc_health','error') else 'HBC+ health report missing or unavailable' %}
+        {% elif age<0 or as_timestamp(health.last_reported,0)<=0 or (age>150 and not (states['sensor.hbc_last_run'] is not none and as_timestamp(states('sensor.hbc_last_run'),0)>0 and state_attr('sensor.hbc_last_run','restored') != true and 0<=as_timestamp(now())-as_timestamp(states['sensor.hbc_last_run'].last_reported,0)<=150)) %}
+          {% set problem.reason='Health report unchanged and no recent HBC+ heartbeat confirmed' %}
         {% elif state_attr('sensor.hbc_health','duplicate_tabs') != [] %}
           {% set problem.reason='Duplicate tabs or missing tab check' %}
         {% elif not (v is match('^v?1[.][0-9]+[.][0-9]+$') and control is match('^v?1[.][0-9]+[.][0-9]+$') and flow is match('^v?1[.][0-9]+[.][0-9]+$') and v.split('.')[1]|int(0)>=4 and v.split('.')[1]==control.split('.')[1]==flow.split('.')[1] and state_attr('sensor.hbc_package_version','mixed') is sameas false and state_attr('sensor.hbc_health','version_ok') is sameas true) %}
@@ -5046,7 +5066,7 @@ template:
         {% elif not is_state('script.hbc_flows_update','off') or not is_state('script.hbc_flows_restore','off') %}
           {% set problem.reason='Update or restore active or unverified' %}
         {% elif states('script.hbc_strategy_hold') not in ['on','off'] or states('script.hbc_strategy_release') not in ['on','off'] or state_attr('script.hbc_strategy_hold','restored') == true or state_attr('script.hbc_strategy_release','restored') == true or state_attr('input_text.hbc_strategy_arbiter','restored') == true or not ((mirror is mapping and mirror.get('b') is string and mirror.get('h') is mapping) or states('input_text.hbc_strategy_arbiter') == '') %}
-          {% set problem.reason='Strategy arbiter missing or invalid' %}
+          {% set problem.reason='Waiting for HBC+ to initialize the strategy arbiter' if states['input_text.hbc_strategy_arbiter'] is not none and is_state('input_text.hbc_strategy_arbiter','unknown') and state_attr('input_text.hbc_strategy_arbiter','restored') != true and states('script.hbc_strategy_hold') in ['on','off'] and states('script.hbc_strategy_release') in ['on','off'] else 'Strategy arbiter missing or invalid' %}
         {% endif %}
         {{ problem.reason }}
       version: "{{ states('sensor.hbc_package_version') if states('sensor.hbc_package_version') not in ['unknown','unavailable'] else 'Unknown' }}"
@@ -5250,44 +5270,44 @@ template:
     unique_id: hpvc_ev1_evcc_exact_match
     default_entity_id: sensor.hpvc_ev1_evcc_exact_match
     icon: mdi:car-search
-    state: "{% set modes = states.select | map(attribute='entity_id') | select('match','^select[.]evcc_[a-z0-9_]+_mode$') | list | sort\
-      \ %} {% set wanted = states('input_number.hpvc_ev_charger_count') | int(1) %} {% set valid_count = modes | count == (2 if wanted\
-      \ >= 2 else 1) %} {% if not valid_count %}{{ 'Ambiguous - loadpoint count mismatch' if modes | count > 0 else 'Not detected' }}\
-      \ {% else %}\n  {% set ns = namespace(ok=true) %}\n  {% for m in modes %}\n    {% set stem = m[7:-5] %}\n    {% set c = 'binary_sensor.'\
-      \ ~ stem ~ '_connected' %}\n    {% set power = 'sensor.' ~ stem ~ '_charge_power' %}\n    {% set unit = state_attr(power,'unit_of_measurement')\
-      \ | default('', true) | string | lower %}\n    {% if not has_value(m) or not has_value(c) or not is_number(states(power)) or states(power)\
-      \ | float(-1) < 0 or unit not in ['w','kw'] %}\n      {% set ns.ok = false %}\n    {% endif %}\n  {% endfor %}\n  {{ 'Ready for\
-      \ source mapping' if ns.ok else 'Incomplete - review entity IDs' }}\n{% endif %}"
+    state: |-
+      {% set modes = ((states.select | map(attribute='entity_id') | select('match','^select[.]evcc_[a-z0-9_]+_mode$') | list) + ((integration_entities('evcc_intg') | list + integration_entities('evcc') | list) | select('match','^select[.][a-z0-9_]+_mode$') | list)) | unique | sort | list %} {% set wanted = states('input_number.hpvc_ev_charger_count') | int(1) %} {% set valid_count = modes | count == (2 if wanted >= 2 else 1) %} {% if not valid_count %}{{ 'Ambiguous - loadpoint count mismatch' if modes | count > 0 else 'Not detected' }} {% else %}
+        {% set ns = namespace(ok=true) %}
+        {% for m in modes %}
+          {% set stem = m[7:-5] %}
+          {% set c = 'binary_sensor.' ~ stem ~ '_connected' %}
+          {% set power = 'sensor.' ~ stem ~ '_charge_power' %}
+          {% set unit = state_attr(power,'unit_of_measurement') | default('', true) | string | lower %}
+          {% if (device_id(m) and (device_id(c) != device_id(m) or device_id(power) != device_id(m))) or not has_value(m) or not has_value(c) or not is_number(states(power)) or states(power) | float(-1) < 0 or unit not in ['w','kw'] %}
+            {% set ns.ok = false %}
+          {% endif %}
+        {% endfor %}
+        {{ 'Ready for source mapping' if ns.ok else 'Incomplete - review entity IDs' }}
+      {% endif %}
     attributes:
-      mode_entity: '{% set m = states.select | map(attribute=''entity_id'') | select(''match'',''^select[.]evcc_[a-z0-9_]+_mode$'')
-        | list | sort %} {{ m[0] if m | count == (2 if states(''input_number.hpvc_ev_charger_count'') | int(1) >= 2 else 1) else ''''
-        }}'
-      connected_entity: '{% set m = states.select | map(attribute=''entity_id'') | select(''match'',''^select[.]evcc_[a-z0-9_]+_mode$'')
-        | list | sort %} {{ ''binary_sensor.'' ~ m[0][7:-5] ~ ''_connected'' if m | count == (2 if states(''input_number.hpvc_ev_charger_count'')
-        | int(1) >= 2 else 1) else '''' }}'
-      charging_power_entity: '{% set m = states.select | map(attribute=''entity_id'') | select(''match'',''^select[.]evcc_[a-z0-9_]+_mode$'')
-        | list | sort %} {{ ''sensor.'' ~ m[0][7:-5] ~ ''_charge_power'' if m | count == (2 if states(''input_number.hpvc_ev_charger_count'')
-        | int(1) >= 2 else 1) else '''' }}'
+      mode_entity: |-
+        {% set m = ((states.select | map(attribute='entity_id') | select('match','^select[.]evcc_[a-z0-9_]+_mode$') | list) + ((integration_entities('evcc_intg') | list + integration_entities('evcc') | list) | select('match','^select[.][a-z0-9_]+_mode$') | list)) | unique | sort | list %} {{ m[0] if m | count == (2 if states('input_number.hpvc_ev_charger_count') | int(1) >= 2 else 1) else '' }}
+      connected_entity: |-
+        {% set m = ((states.select | map(attribute='entity_id') | select('match','^select[.]evcc_[a-z0-9_]+_mode$') | list) + ((integration_entities('evcc_intg') | list + integration_entities('evcc') | list) | select('match','^select[.][a-z0-9_]+_mode$') | list)) | unique | sort | list %} {{ 'binary_sensor.' ~ m[0][7:-5] ~ '_connected' if m | count == (2 if states('input_number.hpvc_ev_charger_count') | int(1) >= 2 else 1) else '' }}
+      charging_power_entity: |-
+        {% set m = ((states.select | map(attribute='entity_id') | select('match','^select[.]evcc_[a-z0-9_]+_mode$') | list) + ((integration_entities('evcc_intg') | list + integration_entities('evcc') | list) | select('match','^select[.][a-z0-9_]+_mode$') | list)) | unique | sort | list %} {{ 'sensor.' ~ m[0][7:-5] ~ '_charge_power' if m | count == (2 if states('input_number.hpvc_ev_charger_count') | int(1) >= 2 else 1) else '' }}
       pv_action_is_release_request: false
   - name: HPVC EV2 evcc Auto Source
     unique_id: hpvc_ev2_evcc_auto_source
     default_entity_id: sensor.hpvc_ev2_evcc_auto_source
     icon: mdi:car-2-plus
-    state: "{% set count = states('input_number.hpvc_ev_charger_count') | int(1) %} {% set modes = states.select | map(attribute='entity_id')\
-      \ | select('match','^select[.]evcc_[a-z0-9_]+_mode$') | list | sort %} {% set api = states('sensor.hpvc_evcc_http_ev2_mode') in\
-      \ ['off','now','smart','pv','minpv']\n  and states('sensor.hpvc_evcc_http_ev2_connected') in ['true','false']\n  and is_number(states('sensor.hpvc_evcc_http_ev2_charge_power'))\
-      \ %}\n{% if count < 2 %}Not configured {% elif is_state('sensor.hpvc_ev1_evcc_exact_match','Ready for source mapping') and modes\
-      \ | count == 2 %}HA integration ready {% elif api %}EVCC HTTP ready {% else %}Second loadpoint not detected{% endif %}"
+    state: |-
+      {% set count = states('input_number.hpvc_ev_charger_count') | int(1) %} {% set modes = ((states.select | map(attribute='entity_id') | select('match','^select[.]evcc_[a-z0-9_]+_mode$') | list) + ((integration_entities('evcc_intg') | list + integration_entities('evcc') | list) | select('match','^select[.][a-z0-9_]+_mode$') | list)) | unique | sort | list %} {% set api = states('sensor.hpvc_evcc_http_ev2_mode') in ['off','now','smart','pv','minpv']
+        and states('sensor.hpvc_evcc_http_ev2_connected') in ['true','false']
+        and is_number(states('sensor.hpvc_evcc_http_ev2_charge_power')) %}
+      {% if count < 2 %}Not configured {% elif is_state('sensor.hpvc_ev1_evcc_exact_match','Ready for source mapping') and modes | count == 2 %}HA integration ready {% elif api %}EVCC HTTP ready {% else %}Second loadpoint not detected{% endif %}
     attributes:
-      mode_entity: '{% set modes = states.select | map(attribute=''entity_id'') | select(''match'',''^select[.]evcc_[a-z0-9_]+_mode$'')
-        | list | sort %} {{ modes[1] if is_state(''sensor.hpvc_ev1_evcc_exact_match'',''Ready for source mapping'') and modes | count
-        == 2 else ''sensor.hpvc_evcc_http_ev2_mode'' }}'
-      connected_entity: '{% set modes = states.select | map(attribute=''entity_id'') | select(''match'',''^select[.]evcc_[a-z0-9_]+_mode$'')
-        | list | sort %} {{ ''binary_sensor.'' ~ modes[1][7:-5] ~ ''_connected'' if is_state(''sensor.hpvc_ev1_evcc_exact_match'',''Ready
-        for source mapping'') and modes | count == 2 else ''sensor.hpvc_evcc_http_ev2_connected'' }}'
-      charging_power_entity: '{% set modes = states.select | map(attribute=''entity_id'') | select(''match'',''^select[.]evcc_[a-z0-9_]+_mode$'')
-        | list | sort %} {{ ''sensor.'' ~ modes[1][7:-5] ~ ''_charge_power'' if is_state(''sensor.hpvc_ev1_evcc_exact_match'',''Ready
-        for source mapping'') and modes | count == 2 else ''sensor.hpvc_evcc_http_ev2_charge_power'' }}'
+      mode_entity: |-
+        {% set modes = ((states.select | map(attribute='entity_id') | select('match','^select[.]evcc_[a-z0-9_]+_mode$') | list) + ((integration_entities('evcc_intg') | list + integration_entities('evcc') | list) | select('match','^select[.][a-z0-9_]+_mode$') | list)) | unique | sort | list %} {{ modes[1] if is_state('sensor.hpvc_ev1_evcc_exact_match','Ready for source mapping') and modes | count == 2 else 'sensor.hpvc_evcc_http_ev2_mode' }}
+      connected_entity: |-
+        {% set modes = ((states.select | map(attribute='entity_id') | select('match','^select[.]evcc_[a-z0-9_]+_mode$') | list) + ((integration_entities('evcc_intg') | list + integration_entities('evcc') | list) | select('match','^select[.][a-z0-9_]+_mode$') | list)) | unique | sort | list %} {{ 'binary_sensor.' ~ modes[1][7:-5] ~ '_connected' if is_state('sensor.hpvc_ev1_evcc_exact_match','Ready for source mapping') and modes | count == 2 else 'sensor.hpvc_evcc_http_ev2_connected' }}
+      charging_power_entity: |-
+        {% set modes = ((states.select | map(attribute='entity_id') | select('match','^select[.]evcc_[a-z0-9_]+_mode$') | list) + ((integration_entities('evcc_intg') | list + integration_entities('evcc') | list) | select('match','^select[.][a-z0-9_]+_mode$') | list)) | unique | sort | list %} {{ 'sensor.' ~ modes[1][7:-5] ~ '_charge_power' if is_state('sensor.hpvc_ev1_evcc_exact_match','Ready for source mapping') and modes | count == 2 else 'sensor.hpvc_evcc_http_ev2_charge_power' }}
 - sensor:
   - name: HPVC EVCC Selected Source Status
     unique_id: hpvc_evcc_selected_source_status
@@ -7044,7 +7064,7 @@ automation:
   - condition: template
     value_template: "{% set health_ready = is_state('sensor.hpvc_node_red_runtime_health', 'Ready') %} {% set pending = is_state('input_boolean.hpvc_update_reload_required',\
       \ 'on') %} {% set update_done = is_state('input_boolean.hpvc_update_in_progress', 'off') %} {% set message = states('input_text.hpvc_update_status')\
-      \ %} {% set correct_version = is_state('sensor.hpvc_installed_version', '2.0.0') %} {% set names = ['inputs', 'engine', 'outputs',\
+      \ %} {% set correct_version = is_state('sensor.hpvc_installed_version', '2.0.1') %} {% set names = ['inputs', 'engine', 'outputs',\
       \ 'reports', 'maintenance'] %} {% set now_s = as_timestamp(now()) %} {% set ns = namespace(all_fresh=true) %} {% for name in names\
       \ %}\n  {% set epoch = states('input_number.hpvc_health_' ~ name ~ '_epoch') | float(0) %}\n  {% if epoch <= 0 or now_s - epoch\
       \ < 0 or now_s - epoch >= 30 %}\n    {% set ns.all_fresh = false %}\n  {% endif %}\n{% endfor %} {% set preparing = pending and\

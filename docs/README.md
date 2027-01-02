@@ -2,9 +2,9 @@
 
 # HPVC documentation
 
-These guides document **Home PV Control v2.0.0**. Start with the installation guide, then configure the required sensors and inverter controllers before enabling optional battery or EV coordination.
+These guides document **Home PV Control v2.0.1**. Start with the installation guide, then configure the required sensors and inverter controllers before enabling optional battery or EV coordination.
 
-> **Upgrading?** You can upgrade directly from v1.6.2 to v2.0.0 using the [manual upgrade guide](01-installation.md#manual-upgrade).
+> **Upgrading?** You can upgrade directly from v1.6.2 to v2.0.1 using the [manual upgrade guide](01-installation.md#manual-upgrade).
 
 <a name="guide-map"></a>
 ## Guides
@@ -29,6 +29,6 @@ These guides document **Home PV Control v2.0.0**. Start with the installation gu
 <a name="release-information"></a>
 ## Releases
 
-- [v2.0.0 release notes](../RELEASE_NOTES.md)
+- [v2.0.1 release notes](../RELEASE_NOTES.md)
 - [Full changelog](../CHANGELOG.md)
-- [v2.0.0 release document](../releases/v2.0.0/release.md)
+- [v2.0.1 release document](../releases/v2.0.1/release.md)

@@ -457,6 +457,20 @@ For original HBC, the strategy and charge goal are persisted before the first fo
 
 - Battery freshness: the existing 30-second source freshness snapshot includes M1–M6 AC power and SOC last_reported timestamps and values. Valid recent matching snapshots supplement legacy change timestamps in battery eligibility and physical attribution; unchanged values can be confirmed without new entities. Existing timeouts and recovery delay remain. Same-cycle single-battery HBC safety duplicates are consolidated; distinct or multi-battery faults remain visible. HA reports must originate from genuine device reads; cached republishes cannot prove device communication.
 
+#### Unchanged readings
+
+Home Assistant may receive repeated identical values without advancing a sensor’s report time. HPVC checks the following evidence before accepting an older reading.
+
+| Source | What must still be current |
+| --- | --- |
+| HBC+ health | The native MQTT health sensor must remain available and report `ok` or `warning`. After 150 seconds without a new health timestamp, HPVC requires a controller heartbeat received within 150 seconds. The stale-heartbeat alarm must remain off. |
+| OmniBattery battery status | An older `balanced` state with zero requested power can show **Idle (measured)** when the same system reports a current battery count and zero charge and discharge power. This cannot initiate battery PV release. Battery First continues to reserve priority until the status refreshes. |
+| OmniBattery EV | Stable plug, online and fault indicators must match the same charger’s registry snapshot. Control status and actual power must both be fresh. A fault or disconnection prevents EV release. |
+| Universal / Manual batteries | In automatic mode only, a 0 W reading can be confirmed by fresh SOC from the same device. Explicit strategy requests still need fresh power. |
+| EV-Control Pro Adaptive | For 0 W only, the same car must have fresh input-validity, connection and solar-mode reports that agree with the underlying charger readings. |
+
+The battery and EV exceptions above require corroborating reports within 120 seconds. HBC+ uses its separate 150-second limit. Original HBC, EVCC, Manual EV and EV-Control Pro Full PV release retain their existing checks.
+
 ## Dashboard and accuracy
 
 ### Dashboard monitoring and price intervals
@@ -649,11 +663,11 @@ The supplied flow is split into five managed tabs:
 
 | Tab | Purpose |
 |---|---|
-| **HPVC Inputs v2.0.0** | Reads Home Assistant state, validates configuration/live inputs, receives runtime triggers, and hands evaluations to the engine. |
-| **HPVC Engine v2.0.0** | Evaluates prices, cooldown, Night Restore, battery eligibility, Charge Priority, and the total PV target. |
-| **HPVC Outputs v2.0.0** | Distributes inverter targets, performs writes, verifies results, and publishes status, Insights, and accuracy. |
-| **HPVC Reports v2.0.0** | Builds and publishes the on-demand HTML/TXT support report. |
-| **HPVC Maintenance v2.0.0** | Owns persistent journal handling, Smart Update/recovery, registry/reload support, safe flow removal and uninstall maintenance. |
+| **HPVC Inputs v2.0.1** | Reads Home Assistant state, validates configuration/live inputs, receives runtime triggers, and hands evaluations to the engine. |
+| **HPVC Engine v2.0.1** | Evaluates prices, cooldown, Night Restore, battery eligibility, Charge Priority, and the total PV target. |
+| **HPVC Outputs v2.0.1** | Distributes inverter targets, performs writes, verifies results, and publishes status, Insights, and accuracy. |
+| **HPVC Reports v2.0.1** | Builds and publishes the on-demand HTML/TXT support report. |
+| **HPVC Maintenance v2.0.1** | Owns persistent journal handling, Smart Update/recovery, registry/reload support, safe flow removal and uninstall maintenance. |
 
 Import the complete `hpvc_flow.json`; the tabs are designed to operate together.
 

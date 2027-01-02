@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.0.1
+
+### Fixed
+
+- HBC+ stays available when repeated healthy MQTT messages leave the report timestamp unchanged and a recent heartbeat confirms operation.
+- OmniBattery can recognize measured idle status and stable charger indicators using current telemetry from the same device.
+- Manual battery automatic detection and EV-Control Pro Adaptive accept unchanged zero power only with current supporting readings.
+- EVCC discovery now includes custom installation names and checks registered loadpoint modes for competing controllers.
+- EV-Control Pro Adaptive PV release now requires an ECO mode match and, when configured, an active solar switch.
+- Smart Update recovery checks the installed package against the maintenance tab version before clearing a pending activation.
+- Smart Update, rollback, flow removal and uninstall recognize renamed HPVC tabs when their original tab and function IDs are intact.
+
+### Changed
+
+- HBC+ now shows a waiting message while its strategy arbiter initializes. Coordination stays paused until the checks pass.
+
 ## v2.0.0
 
 Major release following v1.6.2.

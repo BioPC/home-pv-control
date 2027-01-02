@@ -180,13 +180,13 @@ For additional verification, generate an HPVC support report from the dashboard 
 For the direct upgrade from v1.6.2, use the native Node-RED editor rather than the old maintenance buttons. On an already patched installation, the supplied flow-removal action is available.
 
 > [!WARNING]
-> **Direct upgrade: v1.6.2 → v2.0.0.** No intermediate release is needed. Do not use Smart Update, automatic Remove HPVC flows or Full uninstall on v1.6.2 or earlier unpatched builds: they can corrupt Unicode text in unrelated Node-RED flows. Back up the complete Node-RED flow configuration, HPVC files and saved data. Disable HPVC and independently verify full-limit restoration on every inverter and release of any HPVC-owned HBC override. Only then remove the old managed HPVC tabs using the native Node-RED editor (not unrelated tabs), and follow steps 2–6 below. If safe shutdown or ownership cannot be verified, stop and resolve it first. Compare unrelated flows with the backup.
+> **Direct upgrade: v1.6.2 → v2.0.1.** No intermediate release is needed. Do not use Smart Update, automatic Remove HPVC flows or Full uninstall on v1.6.2 or earlier unpatched builds: they can corrupt Unicode text in unrelated Node-RED flows. Back up the complete Node-RED flow configuration, HPVC files and saved data. Disable HPVC and independently verify full-limit restoration on every inverter and release of any HPVC-owned HBC override. Only then remove the old managed HPVC tabs using the native Node-RED editor (not unrelated tabs), and follow steps 2–6 below. If safe shutdown or ownership cannot be verified, stop and resolve it first. Compare unrelated flows with the backup.
 
 On v2.0.0 or later with patched maintenance helpers, use **Settings → Maintenance → Manual upgrade → Remove HPVC flows** when Smart Update is unavailable or when you intentionally want to install a release manually. This is an upgrade workflow, not a full uninstall: HPVC configuration, entities/helpers, dashboard registration and saved `hpvc-data` are preserved while only the five managed HPVC Node-RED tabs are removed: Inputs, Engine, Outputs, Reports, and Maintenance.
 
 Before starting, back up the current `hpvc_config.yaml`, dashboard, Node-RED flow and `hpvc-data`. Then:
 
-1. **For the direct v1.6.2 → v2.0.0 upgrade, do not press Remove HPVC flows.** Follow the manual native-editor removal precaution above, and then continue with step 2. On v2.0.0 or later with patched maintenance helpers, press **Remove HPVC flows**. HPVC disables normal control, performs the same verified safe PV/HBC shutdown used by Smart Update/Full uninstall, removes only the five managed HPVC Node-RED tabs, and verifies that they are absent.
+1. **For the direct v1.6.2 → v2.0.1 upgrade, do not press Remove HPVC flows.** Follow the manual native-editor removal precaution above, and then continue with step 2. On v2.0.0 or later with patched maintenance helpers, press **Remove HPVC flows**. HPVC disables normal control, performs the same verified safe PV/HBC shutdown used by Smart Update/Full uninstall, removes only the five managed HPVC Node-RED tabs, and verifies that they are absent.
 2. Install the new release [`home assistant/hpvc_config.yaml`](../home%20assistant/hpvc_config.yaml) at your HPVC package location.
 3. Import the complete new [`node-red/hpvc_flow.json`](../node-red/hpvc_flow.json). Do not mix Node-RED tabs from different HPVC releases.
 4. Update the dashboard from [`home assistant/hpvc_dashboard.yaml`](../home%20assistant/hpvc_dashboard.yaml), either by replacing the managed file or updating your custom/pasted dashboard.
@@ -308,7 +308,7 @@ A Night Restore Maintenance confirmation is invalidated immediately if any indep
 
 After a report is generated, the dashboard shows **View report**. Opening it locally clears that Ready state immediately through the local-only reset webhook. For trusted remote access paths that cannot call the local-only webhook, HPVC automatically returns the tile to **Generate report** after **60 seconds**. The generated report file remains available until a newer report replaces it.
 
-#### v2.0.0 replacement and rollback
+#### v2.0.1 replacement and rollback
 
 Upgrade directly from v1.6.2 using the [manual upgrade procedure](#manual-upgrade). Keep the existing HBC package and entities. Verify the selected sources, EV mappings and inverter readback before enabling optional coordination. If activation fails, restore the matching previous Home Assistant package, dashboard and complete Node-RED flow together; do not mix versions.
 

@@ -258,7 +258,9 @@ Battery coordination is optional. Select Disabled, HBC / HBC+, OmniBattery or Un
 <a name="hbc-integration"></a>
 #### HBC / HBC+ integration
 
-HPVC checks HBC+ v1.4 or compatible 1.x package and flow versions, heartbeat, the health report (maximum age 150 seconds), duplicate tabs and maintenance state. Optional Battery Setup shows the reason for a failed check. A manual HBC+ strategy change overrides active holds. Dashboard and report Insights show hold changes in purple, faults in red and confirmed HBC+ recoveries in green.
+HPVC checks HBC+ v1.4 or compatible 1.x package and flow versions, heartbeat, native MQTT health availability, duplicate tabs and maintenance state. Optional Battery Setup shows the reason for a failed check. A manual HBC+ strategy change overrides active holds. Dashboard and report Insights show hold changes in purple, faults in red and confirmed HBC+ recoveries in green.
+
+HBC+ may repeat the same health message while the controller runs normally. If Home Assistant’s last health report is older than 150 seconds, HPVC also requires a valid `sensor.hbc_last_run` received in the last 150 seconds. Keep the native HBC+ MQTT expiry enabled. An expired or unavailable health sensor, an error state or a stale heartbeat still blocks coordination.
 
 **HBC+ v1.4 compatibility:** Select the shared **HBC / HBC+** battery option for either original HBC or [HBC+ v1.4.0](https://github.com/CodeRubbere/HASS-HBC-Plus/releases/tag/v1.4.0). HPVC detects HBC+ automatically, shares the original HBC battery telemetry, graphs and Insights, and reports the detected controller and arbiter readiness. HBC+ requires verified health, matching supported version (v1.4.0 is the documented compatibility baseline; later compatible 1.x versions are not live-certified), no duplicate HBC+ tabs, no update/restore in progress and a live heartbeat. Only install one active HBC-family controller; do not run the old HBC and HBC+ flows together. No additional HBC+-specific HPVC entities are required. If the previous HBC selection is restored as Disabled after updating, explicitly select HBC / HBC+ and enable Batteries only after readiness is verified.
 
@@ -353,6 +355,8 @@ Select **Universal / Manual** in Optional Battery Setup, expand **Show manual co
 | Optional available charging power | Effective charging-power ceiling (W/kW), useful when the BMS derates |
 | Optional availability / native taper entity | Boolean state, on/true = available or taper active; off/false = unavailable or taper inactive |
 
+For automatic detection, use power and SOC sensors from the same Home Assistant device when possible. A recent SOC report can confirm an unchanged 0 W reading. This only establishes idle status.
+
 Automatic detection requests release only after at least 50 W measured charging; it cannot start a charge from idle. Strategy detection can request release before charging begins. Both use a measured headroom budget, native/near-target taper protection, and existing price, grid, inverter bounds, write verification and cooldown gates. Power and optional available charging power must be reported within 120 s; SOC and dynamic demand/availability/taper status within 7200 s. HA input helpers used as configuration are exempt from the periodic status-report requirement. Invalid, duplicate or stale required telemetry blocks extra PV release (ordinary PV control remains available). The optional taper flag withholds extra release while active; near the charging target or at 90% SOC, HPVC counts at most 25 W of headroom per already-charging battery per step, subject to the 100 W fleet cap. No battery schedule or price intervals are inferred from unknown data.
 
 Stop other active HBC/OmniBattery battery managers or select the correct native provider first. HPVC detects their known authority states and refuses competing or unverified control. For other vendors the user must ensure external battery controller ownership. Enable Batteries only after the setup status is ready. A change of provider uses the existing pause, drain, validate and resume handover. Manual configuration is restored by HA helpers after restart.
@@ -361,7 +365,7 @@ Stop other active HBC/OmniBattery battery managers or select the correct native 
 
 EVCC and EV-Control Pro support up to two loadpoints/cars respectively; Universal / Manual supports up to two chargers, and OmniBattery supports one native charger.
 
-In v2.0.0, the optional EV source selector uses **Disabled** instead of the former **None** option, matching the battery source selector. Disabled turns EV ECO off, releases any HESC lease and retains the saved adapter mappings. Select a valid provider before enabling EV ECO.
+Since v2.0.0, the optional EV source selector uses **Disabled** instead of the former **None** option, matching the battery source selector. Disabled turns EV ECO off, releases any HESC lease and retains the saved adapter mappings. Select a valid provider before enabling EV ECO.
 
 In **Control States** and the six-hour history, **Battery PV Release** is the display name for the existing HBC charge-priority active indicator (`binary_sensor.hpvc_charge_priority_active`). **EV ECO PV Release** is a separate indicator. Both can be on during simultaneous eligible battery/EV PV-release activity; the EV first / Battery first selection still governs competing release requests. The entity IDs are unchanged.
 
@@ -378,13 +382,21 @@ EV ECO is an **optional** addition to HPVC. Start with **Enable EV ECO OFF** and
 
 Select EVCC and verify the selected one or two loadpoints, current mode, car connection and fresh actual charging power. Native integration or read-only add-on/API evidence must be ready. EVCC remains responsible for charger current and phase behavior.
 
+HPVC checks the Home Assistant EVCC registry for both `evcc_intg` and `evcc`. A custom installation name is supported when the loadpoint entities share a common stem. For example, `select.garage_car_mode`, `binary_sensor.garage_car_connected` and `sensor.garage_car_charge_power` must belong to the same loadpoint. Set **EV chargers** to match the number of loadpoints. With two loadpoints, verify EV1 and EV2 in alphabetical order of their mode entity IDs.
+
+For **Smart** or **Min+PV**, enable **Allow PV discovery in minpv / Smart mode** only if you accept that EVCC may also use grid energy. The option starts off after a Home Assistant restart. **Off** and **Now** do not qualify for solar release.
+
 #### EV-Control Pro (HESC)
 
-EV-Control Pro 5.1.0 uses the existing HESC interface. Selecting this provider displays a PV release mode selector below the source selector. Full PV release is the default for existing configurations. 
+Selecting this provider displays a PV release mode selector below the source selector. Full PV release is the default for existing configurations. 
 
 **Full PV release:** Turn Use HPVC on in EV-Control Pro and use its full-output acknowledgement workflow. HPVC confirms inverter limits before acknowledging; partial availability is not a full ACK.
 
-**Adaptive mode:** Set Use HPVC OFF, EV-Control Pro enabled ON, Shadow mode OFF, Charge on sun ON, and enable controls for one or two cars. 
+**Adaptive mode** requires **Use HPVC** off, **EV-Control Pro enabled** on, **Shadow mode** off and **Charge on sun** on. Enable control for one or two cars.
+
+For each controlled car, the charger mode must match a configured ECO value. If you also configured a solar switch in EV-Control Pro, it must be on. Without a solar switch, the mode alone determines solar eligibility. HPVC checks these readings against HESC’s solar status. Missing or contradictory readings block adaptive release.
+
+An unchanged 0 W reading can remain valid for Adaptive startup when HESC has recently confirmed valid inputs, connection and solar mode for that car. Active charging still needs fresh power data.
 
 **Automatic power bounds:** HPVC reads HESC’s charger-scoped forecast start threshold (W) for adaptive PV discovery when a single charger or equal thresholds across a verified two-charger topology make attribution unambiguous. It reads each car’s fresh Charging power for the plan sensor (W/kW) as the estimated maximum, capped by verified installer current settings (conservative three-phase ceiling; the lower ceiling if attribution is ambiguous). HESC’s start threshold is not a physical minimum current and is not retained as a floor during measured tracking. 
 

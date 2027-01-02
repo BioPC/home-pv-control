@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="releases/v2.0.0/release.md"><img src="https://img.shields.io/badge/release-v2.0.0-blue" alt="Release v2.0.0"></a>
+  <a href="releases/v2.0.1/release.md"><img src="https://img.shields.io/badge/release-v2.0.1-blue" alt="Release v2.0.1"></a>
   <a href="https://www.home-assistant.io/"><img src="https://img.shields.io/badge/Home%20Assistant-ready-41BDF5" alt="Home Assistant ready"></a>
   <a href="https://nodered.org/"><img src="https://img.shields.io/badge/Node--RED-flow-8F0000" alt="Node-RED flow"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="GPL-3.0-or-later"></a>
@@ -275,7 +275,7 @@ See [accuracy and factor attribution](docs/03-how-it-works.md#accuracy-and-facto
 
 ## Upgrading
 
-**Direct upgrade: v1.6.2 → v2.0.0.** No intermediate release is needed.
+**Direct upgrade: v1.6.2 → v2.0.1.** No intermediate release is needed.
 
 > [!WARNING]
 > On v1.6.2 and earlier unpatched builds, do not use Smart Update, automatic Remove HPVC flows or Full uninstall. They can corrupt Unicode text in unrelated Node-RED flows. Back up your files and flows, disable HPVC, verify inverter restoration and release any HPVC-owned HBC override before removing the old HPVC tabs. Follow the [manual upgrade procedure](docs/01-installation.md#manual-upgrade).
@@ -286,9 +286,9 @@ Available on supported Home Assistant OS / Supervised installations with the Nod
 
 Go to **Settings → Maintenance → HPVC updates**. See [Smart Update instructions](docs/01-installation.md#smart-update-from-v153-onward).
 
-### v2.0.0 install notes
+### v2.0.1 install notes
 
-Always replace the package, dashboard and complete Node-RED flow together. See [release notes](releases/v2.0.0/release.md).
+Always replace the package, dashboard and complete Node-RED flow together. See [release notes](releases/v2.0.1/release.md).
 
 ## Uninstalling
 
@@ -312,7 +312,7 @@ For detailed instructions, see [Full uninstall](docs/01-installation.md#full-uni
 - [Inverter compatibility](docs/05-inverter-compatibility.md)
 - [Documentation index](docs/README.md)
 - [Changelog](CHANGELOG.md)
-- [v2.0.0 release notes](releases/v2.0.0/release.md)
+- [v2.0.1 release notes](releases/v2.0.1/release.md)
 
 For Home Battery Control itself, see the [HBC documentation](https://docs.homebatterycontrol.com/).
 
@@ -365,7 +365,7 @@ assets/
 
 releases/
 ├── ...
-└── v2.0.0/
+└── v2.0.1/
     └── release.md
 
 README.md

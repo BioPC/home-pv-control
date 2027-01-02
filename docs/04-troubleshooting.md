@@ -209,6 +209,18 @@ This is expected. Outside the normal PV-limiting price zone, PV is already unres
 
 Negative all-in-price mode is separate: PV is held at minimum, and forced HBC charging requires both HBC permissions.
 
+#### HBC+ shows OK but HPVC will not enable batteries
+
+In **Developer Tools → States**, check `sensor.hbc_health`, `sensor.hbc_last_run` and `binary_sensor.hbc_heartbeat_stale`. The last run should advance during normal operation and the stale alarm should be off. Check the `health_issue` attribute of `binary_sensor.hpvc_hbc_available` for the specific reason.
+
+- **Health report unchanged and no recent HBC+ heartbeat confirmed** means HPVC cannot verify a fresh controller run. Check the HBC+ Start flow and MQTT connection.
+- **Health report missing or unavailable** means the native sensor is missing, expired or unavailable. Check the HBC+ package and the `hbc/health` MQTT topic.
+- If HBC+ reports an error, resolve it in HBC+ before enabling batteries. A fresh heartbeat cannot clear an error.
+
+#### Waiting for HBC+ to initialize the strategy arbiter
+
+On a new installation, HBC+ may not yet have published its first strategy state. HPVC pauses coordination while `input_text.hbc_strategy_arbiter` is `unknown`. Wait for HBC+ to publish its state and check the HBC+ heartbeat and health if the message persists. If the helper is missing or invalid, verify the HBC+ package and Node-RED tabs. Leave the helper under HBC+ control.
+
 #### HBC strategy changes unexpectedly
 
 For original HBC, HPVC normally leaves the strategy unchanged. The exception is the optional negative-price override, which may temporarily force `Charge` when both HBC permissions are enabled and later restore the saved strategy. If **Enable Batteries** is off, negative-price operation is PV-only.
@@ -240,6 +252,10 @@ If the manual battery setup is not ready, verify every configured entity ID, pow
 <a name="omnibattery-telemetry-or-ev-release-v200"></a>
 ### OmniBattery telemetry or EV release
 
+**Idle (measured)** means the system is reporting zero charge and discharge while the last balanced status is unchanged. Check the native control status if release does not resume when charging starts. For a plugged-in EV, verify that the control status and actual power both update for the same charger.
+
+See [Unchanged readings](03-how-it-works.md#unchanged-readings) for the checks on manual batteries and EV-Control Pro. If the required evidence is missing, restore the source reporting instead of forcing a helper state.
+
 If the main dashboard does not show the provider’s live status, verify Enable Batteries and the battery integration selection. A native value marked Unavailable means its registry snapshot or role data cannot be verified; do not treat it as zero. For native EV ECO open Advanced configuration to check the minimum and maximum PV-release watts.
 
 If the report shows **Battery controller ownership** or **EV controller ownership** conflict, inspect all supported manager states, including installed-but-inactive controllers. Set a single intended active manager, verify HBC master mode or native fleet/charger authority, turn competing EVCC loadpoints off or place HESC in monitor/shadow mode, then confirm the live report has recovered. Do not force the HPVC helpers to bypass an unresolved conflict.
@@ -257,6 +273,14 @@ See [Battery telemetry freshness](03-how-it-works.md#battery-telemetry-freshness
 ## EV coordination
 
 ### EV ECO and source switching
+
+#### EVCC is missing or shows a loadpoint mismatch
+
+Check **EV chargers** against the number of EVCC loadpoints. In Home Assistant, open each loadpoint and verify that the mode, connection and charging power entities share the [expected naming pattern](02-configuration.md#evcc). A custom installation prefix is fine. Individually renamed entities may prevent automatic pairing. Restore matching names or use the read-only EVCC API. Check that the power reading is in W or kW and that the connection state is available.
+
+If another EV source is blocked, check all EVCC loadpoints, including those with custom names. Set unused EVCC loadpoints to **Off** before handing control to another provider. If **Smart** mode is detected without PV release, review the mixed-energy option after a restart.
+
+#### Other EV ECO symptoms
 
 **Battery PV Release:** The Control States and history label **Battery PV Release** refers to the existing `binary_sensor.hpvc_charge_priority_active` entity. If **Battery PV Release** and **EV ECO PV Release** are both On, verify the selected solar priority and actual selected battery/EV telemetry; the indicators are not mutually exclusive. The rename does not change inverter or battery control.
 
@@ -283,7 +307,7 @@ The source selector should show **EV-Control Pro (HESC)** once. If a separate HE
 Check the [mode settings](01-installation.md#ev-control-pro-release-modes) first. For **Full PV release**, inspect the request, lease, inverter limit readbacks and acknowledgement. For **Adaptive**, no full-output acknowledgement is expected. If Adaptive stays blocked, check the following.
 
 - **Installer limit.** When native charger bounds or a planning sensor are present, verify the installer maximum for each charger. HPVC expects a value from 6 to 32 A and matching charger entities. Missing, invalid or mismatched installer data blocks release. Restore the sensor or correct its mapping before retrying.
-- **Connection and solar mode.** Compare each controlled car’s HESC diagnostics with its underlying connection and solar-mode entities. A disagreement in either direction blocks release. Check the mappings and wait for fresh, consistent readings, including actual charging power.
+- **Connection and solar mode.** If a solar switch is configured, both the ECO mode and the switch must be active. Compare each controlled car’s HESC diagnostics with its underlying connection and solar-mode entities. A disagreement in either direction blocks release. Check the mappings and wait for fresh, consistent readings, including actual charging power.
 - **Two cars.** Only one connected ECO car can qualify. If both qualify or the other controlled car draws more than 100 W, HPVC withholds extra PV output.
 - **Manual fallback.** Verify any displayed fallback against the charger. HESC 5.1.0 cannot reliably associate different start thresholds with cars that can swap chargers. Enter those thresholds manually when prompted. Legacy setups without native bounds or planning sensors can use manual limits.
 
@@ -345,7 +369,7 @@ Rows follow the effective runtime slot map. Manual slots come from `input_number
 
 #### Mobile report navigation buttons appear only after refresh
 
-Use the current v2.0.0 report flow and generate a new report after deployment. Older already-published HTML files do not contain the updated mobile navigation script.
+Use the current v2.0.1 report flow and generate a new report after deployment. Older already-published HTML files do not contain the updated mobile navigation script.
 
 ### Accuracy diagnostics
 
@@ -537,7 +561,7 @@ This can be normal while an inverter command or verification is still active.
 
 HPVC rebuilds a clean `config/entity_registry/list` WebSocket payload immediately before the entity-registry API node and uses the established per-entity removal payload for `config/entity_registry/remove`.
 
-If this error appears with a modified/older flow, re-import the complete current v2.0.0 flow rather than rewriting the registry API node manually.
+If this error appears with a modified/older flow, re-import the complete current v2.0.1 flow rather than rewriting the registry API node manually.
 
 #### Node-RED Global Context Store is disabled
 
@@ -564,10 +588,10 @@ full uninstall resets HPVC helpers to fresh-install defaults and waits 15 second
 
 If an older or interrupted uninstall left stale values:
 
-1. install/deploy the current complete v2.0.0 package;
+1. install/deploy the current complete v2.0.1 package;
 2. run **Uninstall HPVC** again and let it complete;
 3. restart Home Assistant after the final Maintenance tab disappears;
-4. reinstall the matched v2.0.0 package.
+4. reinstall the matched v2.0.1 package.
 
 A normal update intentionally preserves helper values; only the full uninstall performs the clean-reset sequence.
 
@@ -591,7 +615,7 @@ This status means retained dispatcher state cannot be tied to a live call in the
 
 1. Keep HPVC master control **off**. Inspect Home Assistant scripts, integration jobs and the Node-RED Action node. Stop and independently verify completion/cancellation of every outstanding HPVC inverter action. Check every configured inverter's actual applied limit through independent live readback; do not trust the HPVC command cache. If you cannot establish this, leave the dispatcher held.
 2. Only after those checks, use Node-RED's global context sidebar to remove **only** `homePvControlAdapterScheduler` from the configured context store. Do not reset dispatch/generation counters, the runtime journal, ownership metadata or update-recovery files.
-3. Deploy the complete current v2.0.0 flow and allow a fresh evaluation with master control still off. Confirm that any required full-limit restoration finishes and that fresh per-inverter readback proves completion before enabling control or retrying maintenance.
+3. Deploy the complete current v2.0.1 flow and allow a fresh evaluation with master control still off. Confirm that any required full-limit restoration finishes and that fresh per-inverter readback proves completion before enabling control or retrying maintenance.
 
 A full restart with volatile context cannot retain evidence of HA work that survives Node-RED. Perform the same independent action and limit checks before resuming after an interrupted call. Test your context provider and adapter completion behavior in staging; service acknowledgement is not hardware confirmation.
 
@@ -607,6 +631,7 @@ Identical restore requests reuse the live sequence, so the normal control timer 
 
 - **Enphase maintenance refuses full-output confirmation:** verify the detected controller identity and the HPVC slot's configured Full Limit / Low Limit. DPEL `attributes.max` can be a sentinel-sized command ceiling and is not the installation rating. A legacy Percent-controlled DPEL slot with a 0–100-style Full Limit must be reconfigured with the real Watt rating before automatic maintenance.
 - **Night Restore lost after restart:** verify the daily journal can be written/read; live state, journal and startup restoration now share global context. Test with PV asleep as well as at dawn.
+- **Renamed Node-RED tabs** can be identified by their original tab ID and at least two matching function IDs. If importing regenerated the IDs, restore the original HPVC tab names for the installed version before maintenance. Back up your flows and resolve duplicate tabs or ownership errors before retrying.
 - **Uninstall partially completed:** check `/tmp/hpvc-uninstall-final.failed`; the detached finalizer must verify both Inputs and Maintenance have disappeared. If it failed, inspect the remaining tabs and configuration before manual recovery.
 - **Future Smart Update refused a Maintenance tab:** verify the downloaded tab labels match the release tag on all five tabs. A mismatched label is rejected by design.
 
